@@ -1,6 +1,7 @@
 #set document(title: "Vélib' sous tension — départ impossible", author: "Sokheng Din")
 #set page(paper: "a4", margin: (x: 2cm, y: 1.8cm), numbering: "1")
-#set text(lang: "fr", size: 10.5pt)
+#set text(lang: "fr", size: 10.5pt, font: "New Computer Modern")
+#show raw: set text(size: 0.92em)
 #set par(justify: true, leading: 0.6em)
 #set heading(numbering: "1.")
 #show heading: set block(above: 1em, below: 0.6em)
