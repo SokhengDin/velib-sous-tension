@@ -1,0 +1,246 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small}
+\graphicspath{{../results/}}
+
+\title{Vélib' sous tension : prévoir un départ impossible}
+\author{Sokheng Din}
+\date{M2 Machine Learning --- question A --- décembre 2026}
+
+\begin{document}
+\maketitle
+
+\section{Question}
+
+\textbf{Cible.} Une station est en \emph{départ impossible} au créneau $t$ si elle a moins de deux
+vélos disponibles ou si elle ne loue pas (\texttt{is\_renting = 0}) : dans les deux cas un usager ne
+peut pas partir. \textbf{Horizon.} 30 minutes (deux pas de collecte), et 60 minutes en complément.
+\textbf{Population.} Les 80 stations, avec un modèle commun. \textbf{Références.} La classe
+majoritaire (jamais bloquée) et la persistance : l'état dans 30 minutes égale l'état courant.
+
+On prédit un état observé du service sur la période collectée, pas la demande des usagers.
+
+\section{Données et audit}
+
+Le fichier figé (md5 \texttt{02ab1e3f\ldots5dc7}, vérifié par le code) contient 329\,680 lignes,
+80 stations (50 à Paris, 30 en banlieue sur 23 communes) et 4\,139
+instantanés du 25 août au 8 octobre 2026. Les problèmes repérés, puis leur traitement :
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrp{8.5cm}}
+\toprule
+Constat & Nombre & Traitement \\
+\midrule
+Interruptions $>$ 20 min & 10 & la plus longue : 28.0 h (23--24 sept.) ; créneaux laissés vides, jamais interpolés \\
+Instantanés incomplets & 36 & stations absentes laissées vides \\
+Doublons station $\times$ instant & 0 & --- \\
+Capacité manquante & 1\,920 & capacité constante par station : reprise de la station elle-même \\
+Vélos + bornettes $>$ capacité & 2\,256 & conservé ; la cible ne dépend que des vélos \\
+Vélos + bornettes $<$ capacité & 168\,340 & normal : bornettes hors service \\
+Lignes hors location & 812 (4 stations) & comptées comme départ impossible \\
+Retard de la source & médiane 61.7 min & variable \texttt{staleness} \\
+\bottomrule
+\end{tabular}
+\caption{Audit de la collecte (comptes sur le fichier brut).}
+\end{table}
+
+Les instantanés sont ramenés sur une grille de 15 minutes par station (arrondi de l'heure de
+collecte, dernier relevé gardé). Les heures sont converties en heure de Paris (UTC+2) avant tout
+calcul calendaire. La cible concerne 10.9\,\% des lignes avant le test et 12.5\,\% en test.
+Elle varie fortement selon l'heure et la zone (figure~\ref{fig:hour}) : en semaine, la banlieue se
+vide de 9\,h à 19\,h, Paris est plus chargé la nuit.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.6\linewidth]{target_by_hour.png}
+\caption{Part des stations bloquées par heure locale.}
+\label{fig:hour}
+\end{figure}
+
+\section{Protocole}
+
+\textbf{Découpage chronologique} (heure de Paris), aucun mélange aléatoire. Le test couvre le
+1\textsuperscript{er} au 8 octobre (59\,770 lignes) et n'est évalué qu'une fois. Les réglages sont choisis par
+\emph{validation croisée temporelle à origine glissante} : trois semaines de validation (8--14 sept.,
+15--22 sept., 24--30 sept.), chacune prédite par un modèle ajusté sur tout ce qui la précède. Une
+ligne dont la cible tombe au-delà d'une frontière est retirée (embargo). Le modèle retenu est ensuite
+réajusté sur toute la période avant le test (267\,360 lignes).
+
+\textbf{Variables}, toutes calculées par station avec le passé seulement : état courant (vélos
+mécaniques et électriques, bornettes, taux de remplissage, cible courante), retards à 15, 30, 60 et
+120 min, variations, moyenne et minimum glissants sur une heure, état un jour avant le créneau cible,
+heure locale (sinus, cosinus), jour, week-end, jour férié, fin des vacances d'été, Paris ou banlieue,
+coordonnées, retard de mise à jour de la source, remplissage et part de stations bloquées chez les
+cinq voisines les plus proches au même instant. Un taux historique de blocage par station $\times$
+heure $\times$ week-end est réestimé dans chaque pli sur sa seule partie apprentissage.
+
+\textbf{Modèles}, toutes les familles du cours : paramétriques (Bayes naïf gaussien, LDA), non
+paramétrique ($k$-PPV, $k \in \{25, 51, 101\}$, vote pondéré, dix variables standardisées contre le
+fléau de la dimension), CART élagué par coût-complexité, et la suite du TP 4 : bagging, forêt
+aléatoire, Extra-Trees, AdaBoost, gradient boosting. Imputation et standardisation sont dans une
+chaîne \texttt{Pipeline}, ajustée dans chaque pli. Grilles fixées avant tout résultat, critère :
+PR-AUC moyenne sur les trois plis. Pour l'arbre, la règle d'un écart-type retient le $\alpha$ le plus
+grand dont la PR-AUC reste à moins d'un écart-type du meilleur (figure~\ref{fig:tree}).
+
+\textbf{Seuil.} Le seuil est un paramètre de décision, pas du modèle. Deux règles, réglées sur les
+prédictions hors pli des trois semaines : le F1 maximal, et le coût moyen minimal avec
+$c = c_{\mathrm{FN}}/c_{\mathrm{FP}} = 3$ (une station vide non annoncée laisse un usager sans
+vélo ; une fausse alerte coûte une vérification). Pour une probabilité calibrée, la règle de Bayes à
+coûts donnerait $1/(1+c) = 0{,}25$.
+
+\textbf{Mesures.} PR-AUC, F1, précision, rappel, matrice de confusion, coût moyen ; résultats par
+zone et par jour ; intervalle à 95\,\% par bootstrap des jours de test (500 tirages de jours entiers,
+appariés entre modèles).
+
+\section{Résultats}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+ & \multicolumn{4}{c}{30 min} & \multicolumn{3}{c}{60 min} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-8}
+Modèle & PR-AUC CV & PR-AUC & F1 & Coût & PR-AUC & F1 & Coût \\
+\midrule
+classe majoritaire & --- & 0.125 & 0.000 & 0.374 & 0.125 & 0.000 & 0.374 \\
+persistance & --- & 0.574 & 0.735 & 0.132 & 0.488 & 0.668 & 0.165 \\
+Bayes naïf & 0.698 & 0.699 & 0.726 & 0.129 & 0.644 & 0.663 & 0.159 \\
+LDA & 0.733 & 0.744 & 0.738 & 0.128 & 0.677 & 0.673 & 0.157 \\
+$k$-PPV & 0.723 & 0.757 & 0.696 & 0.137 & 0.694 & 0.648 & 0.164 \\
+arbre élagué & 0.766 & 0.764 & 0.746 & 0.119 & 0.705 & 0.678 & 0.150 \\
+bagging & 0.813 & 0.821 & 0.751 & 0.114 & 0.749 & 0.690 & 0.143 \\
+forêt aléatoire & 0.830 & 0.831 & 0.757 & 0.110 & 0.762 & 0.695 & 0.138 \\
+Extra-Trees & 0.829 & 0.831 & 0.757 & 0.110 & 0.762 & 0.694 & 0.138 \\
+AdaBoost & 0.762 & 0.777 & 0.740 & 0.122 & 0.685 & 0.670 & 0.154 \\
+gradient boosting & 0.820 & 0.828 & 0.755 & 0.111 & 0.765 & 0.694 & 0.138 \\
+\bottomrule
+\end{tabular}
+\caption{PR-AUC CV : moyenne des trois plis temporels (choix du modèle). Autres colonnes : test du
+1\textsuperscript{er} au 8 octobre, F1 au seuil F1, coût moyen au seuil de coût ($c = 3$). La persistance
+donne un score binaire : sa PR-AUC est pénalisée par construction, comparer F1 et coût.}
+\label{tab:main}
+\end{table}
+
+La validation croisée temporelle retient la \textbf{forêt aléatoire} (PR-AUC CV 0.830 $\pm$
+0.013) ; Extra-Trees et boosting sont à moins d'un écart-type, le bagging juste derrière. Sur
+le test à 30 min (tableau~\ref{tab:main}), elle atteint un F1 de 0.757 contre 0.735 pour
+la persistance : gain apparié [0.017\,;\,0.027], positif dans 100\,\% des tirages. Au seuil de coût,
+son coût moyen est 0.110 contre 0.132, soit 17\,\% de moins. L'arbre élagué seul
+bat déjà la persistance (gain [0.009\,;\,0.013]) ; LDA l'égale ; Bayes naïf et le $k$-PPV restent en
+dessous en F1 ; AdaBoost reste loin des forêts. Le seuil de coût retenu pour la forêt,
+0.237, est proche de la valeur théorique 0,25. À 60 minutes, la persistance tombe à un F1
+de 0.668 et le gain du meilleur modèle (forêt aléatoire) vaut [0.020\,;\,0.034], coût réduit de 16\,\%.
+
+\begin{figure}[h]
+\centering
+\begin{subfigure}{0.49\linewidth}
+\includegraphics[width=\linewidth]{h30/pr_curves.png}
+\caption{Courbes précision-rappel, test, 30 min.}
+\end{subfigure}
+\hfill
+\begin{subfigure}{0.49\linewidth}
+\includegraphics[width=\linewidth]{h30/tree_path.png}
+\caption{Élagage CART : PR-AUC par pli temporel (moyenne $\pm$ écart-type), règle d'un écart-type.}
+\label{fig:tree}
+\end{subfigure}
+\caption{Test et choix de l'élagage, 30 min.}
+\end{figure}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{llrrrrr}
+\toprule
+Zone & Modèle & $n$ & Taux de base & TPR (IC 95\,\%) & FPR & VPP \\
+\midrule
+Paris & persistance & 37351 & 13.8\,\% & 0.742 $\pm$ 0.012 & 0.041 & 0.741 \\
+Paris & forêt aléatoire & 37351 & 13.8\,\% & 0.794 $\pm$ 0.011 & 0.046 & 0.733 \\
+banlieue & persistance & 22419 & 10.3\,\% & 0.721 $\pm$ 0.018 & 0.031 & 0.725 \\
+banlieue & forêt aléatoire & 22419 & 10.3\,\% & 0.774 $\pm$ 0.017 & 0.035 & 0.719 \\
+\bottomrule
+\end{tabular}
+\caption{Audit par zone, test à 30 min, seuil F1. Les 30 stations de banlieue couvrent 23 communes :
+aucune commune isolée n'est interprétable.}
+\label{tab:group}
+\end{table}
+
+\textbf{Par zone} (tableau~\ref{tab:group}), le gain sur la persistance existe dans les deux groupes.
+Le taux de base diffère (10.3\,\% en banlieue, 13.8\,\% à Paris) : comme au cours 6,
+TPR, FPR et VPP ne peuvent pas être égalisés à la fois entre les deux zones.
+
+\section{Ce que le protocole change}
+
+\textbf{Découpage aléatoire.} La même forêt, évaluée sur 30\,\% des lignes tirées au hasard, annonce
+une PR-AUC de 0.834 contre 0.831 sur le test chronologique. L'écart est faible à 30 minutes,
+plus net à 60 (0.783 contre 0.762), et toujours dans le sens attendu : des créneaux voisins de
+15 minutes tombent des deux côtés. Rien ne garantissait qu'il soit faible ; seul le découpage
+chronologique mesure ce qui vient après.
+
+\textbf{Erreur hors-sac.} Le TP 4 règle $m$ (\texttt{max\_features}) par l'erreur out-of-bag. Ici,
+la PR-AUC hors-sac vaut sqrt\,: 0.833, 0.33\,: 0.837, 0.5\,: 0.838, 1.0\,: 0.838 ; la validation croisée temporelle donne 0.830 pour la forêt
+retenue. L'erreur hors-sac désigne le même $m$, mais surestime légèrement la performance (test :
+0.831) : une ligne hors-sac a ses voisines à 15 minutes dans l'échantillon bootstrap, la même
+fuite que le découpage aléatoire. Elle peut guider $m$ ; elle ne remplace pas une estimation
+chronologique.
+
+\section{Erreurs et apport des variables}
+
+\textbf{Changements d'état.} La persistance a par construction un F1 nul sur les lignes où l'état
+change (6.6\,\% du test à 30 min). Le meilleur modèle y obtient 0.236 et anticipe
+25\,\% des blocages nouveaux : c'est là que se trouve l'essentiel de son apport. Les autres
+erreurs sont des stations à un ou deux vélos dont l'état oscille d'un créneau à l'autre.
+
+\textbf{Variables} (figure~\ref{fig:imp}, forêt du troisième pli). Par permutation, le nombre de
+vélos courant, l'état courant et la moyenne glissante dominent, puis l'heure et le taux historique.
+Les deux mesures divergent : le minimum glissant est 4\textsuperscript{e} par impureté et
+8\textsuperscript{e} par permutation, l'heure (sinus) 9\textsuperscript{e} et 5\textsuperscript{e}.
+L'impureté avantage les variables continues, riches en découpes ; la permutation partage l'importance
+entre variables d'état corrélées, qui se remplacent quand on les retire une à une. Sans le bloc
+« état courant et passé récent », la PR-AUC du boosting sur la troisième semaine tombe de
+0.845 à 0.552. Ces importances décrivent le modèle, non des causes.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.8\linewidth]{h30/importance.png}
+\caption{Importance par impureté (calculée sur l'apprentissage, biaisée vers les variables continues)
+et par permutation (baisse de PR-AUC sur la semaine de validation), forêt, 30 min.}
+\label{fig:imp}
+\end{figure}
+
+\section{Limites}
+
+\begin{itemize}
+\item Six semaines de fin d'été et début d'automne ; le test couvre huit jours. Le modèle n'est pas
+  valide pour l'hiver, des grèves ou des travaux.
+\item La coupure de 28\,h et les instantanés incomplets retirent des lignes ; l'heure de mise à jour
+  de la source retarde d'environ une heure, si bien que « l'état courant » est souvent déjà ancien.
+\item Trois plis de validation seulement : l'écart-type de la PR-AUC CV est grossier.
+\item Le rapport de coûts $c = 3$ est un choix : un opérateur qui pèse autrement une station vide
+  manquée et une fausse alerte obtient un autre seuil, sans changer le modèle.
+\item L'intervalle de confiance repose sur huit jours de test : il reste large.
+\end{itemize}
+
+\section{Conclusion}
+
+À 30 minutes, la persistance est une référence très forte : l'état ne change que dans
+6.6\,\% des cas. Toutes les familles du cours ont été comparées sous le même protocole
+temporel. Les ensembles d'arbres la battent nettement mais modestement en F1, réduisent le coût
+d'environ un sixième et classent bien mieux le risque, en anticipant une partie des blocages que la
+persistance ne peut pas voir. L'arbre élagué, lisible, capte déjà une part de ce gain. L'écart grandit
+à 60 minutes. Ces résultats sont datés de la période collectée.
+
+\vspace{4pt}
+{\small Données : Vélib' Métropole, disponibilité en temps réel, Paris Data, licence ODbL. Code et
+commandes de reproduction : dépôt GitHub du projet.}
+
+\end{document}

@@ -1,0 +1,167 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{Madrid}
+\usecolortheme{beaver}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{../results/}}
+\setbeamertemplate{navigation symbols}{}
+
+\title[Vélib' sous tension]{Vélib' sous tension}
+\subtitle{Prévoir un départ impossible, 30 minutes à l'avance}
+\author{Sokheng Din}
+\institute{M2 Machine Learning --- question A --- Université d'Évry}
+\date{décembre 2026}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{La question}
+\begin{itemize}
+\item \textbf{Cible} : moins de 2 vélos, ou station qui ne loue pas
+\item \textbf{Horizon} : 30 min (60 min en complément)
+\item \textbf{Population} : 80 stations, un modèle commun
+\item \textbf{Références} : classe majoritaire, persistance
+\end{itemize}
+\vspace{8pt}
+Cible : 10.9\,\% des lignes avant le test, 12.5\,\% en test.
+\end{frame}
+
+\begin{frame}{Les données ne sont pas parfaites}
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\begin{itemize}
+\item 4\,139 instantanés, 25 août -- 8 oct.
+\item 10 interruptions, dont une de 28.0\,h
+\item 36 instantanés incomplets
+\item 1\,920 capacités manquantes
+\item 812 lignes hors location
+\item Trous laissés vides, jamais interpolés
+\end{itemize}
+\end{column}
+\begin{column}{0.55\textwidth}
+\includegraphics[width=\linewidth]{target_by_hour.png}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Protocole}
+\begin{itemize}
+\item Grille de 15 min par station, heure de Paris ; variables du passé seulement
+\item \textbf{Validation croisée temporelle} : 3 semaines (8--14, 15--22, 24--30 sept.), chacune
+  prédite par un modèle ajusté sur tout ce qui précède ; embargo aux frontières
+\item Taux historique et standardisation réajustés dans chaque pli
+\item Modèle retenu réajusté sur tout l'avant-test, \textbf{test du 1\textsuperscript{er} au 8 oct. évalué une fois}
+\item Seuils sur les prédictions hors pli : F1, et coût $c = c_{\mathrm{FN}}/c_{\mathrm{FP}} = 3$
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Toutes les familles du cours}
+\centering\small
+\begin{tabular}{lrrrrr}
+\toprule
+Modèle & PR-AUC CV & F1 30 & Coût 30 & F1 60 & Coût 60 \\
+\midrule
+persistance & --- & 0.735 & 0.132 & 0.668 & 0.165 \\
+Bayes naïf & 0.698 & 0.726 & 0.129 & 0.663 & 0.159 \\
+LDA & 0.733 & 0.738 & 0.128 & 0.673 & 0.157 \\
+$k$-PPV & 0.723 & 0.696 & 0.137 & 0.648 & 0.164 \\
+arbre élagué & 0.766 & 0.746 & 0.119 & 0.678 & 0.150 \\
+bagging & 0.813 & 0.751 & 0.114 & 0.690 & 0.143 \\
+forêt aléatoire & 0.830 & 0.757 & 0.110 & 0.695 & 0.138 \\
+Extra-Trees & 0.829 & 0.757 & 0.110 & 0.694 & 0.138 \\
+AdaBoost & 0.762 & 0.740 & 0.122 & 0.670 & 0.154 \\
+gradient boosting & 0.820 & 0.755 & 0.111 & 0.694 & 0.138 \\
+\bottomrule
+\end{tabular}
+
+\vspace{4pt}
+{\scriptsize Coût moyen au seuil de coût. Classe majoritaire : coût 0.374.}
+\end{frame}
+
+\begin{frame}{Un gain petit mais réel}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\includegraphics[width=\linewidth]{h30/f1_by_day.png}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{itemize}
+\item Gain de F1 de la forêt aléatoire sur la persistance (bootstrap des jours) :
+  \begin{itemize}
+  \item 30 min : [0.017\,;\,0.027]
+  \item 60 min : [0.020\,;\,0.034]
+  \end{itemize}
+\item Coût moyen : 17\,\% de moins à 30 min
+\item L'état ne change que dans 6.6\,\% des cas
+\item 25\,\% des blocages nouveaux anticipés
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Élagage : règle d'un écart-type}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\includegraphics[width=\linewidth]{h30/tree_path.png}
+\end{column}
+\begin{column}{0.45\textwidth}
+\begin{itemize}
+\item $R_\alpha(T) = R(T) + \alpha |T|$
+\item $\alpha$ retenu : 0.0003
+\item Arbre lisible, F1 0.746 : bat déjà la persistance
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Ce que le protocole change}
+\centering
+\begin{tabular}{lr}
+\toprule
+Forêt, 30 min & PR-AUC \\
+\midrule
+hors-sac (OOB), $m = 0{,}5$ & 0.838 \\
+lignes tirées au hasard & 0.834 \\
+validation croisée temporelle & 0.830 \\
+test chronologique & 0.831 \\
+\bottomrule
+\end{tabular}
+
+\vspace{10pt}
+OOB et tirage aléatoire laissent des créneaux voisins de 15 min des deux côtés : optimistes.
+À 60 min : 0.783 au hasard contre 0.762 en chronologique.
+\end{frame}
+
+\begin{frame}{Importance : deux mesures, deux réponses}
+\centering
+\includegraphics[height=0.62\textheight]{h30/importance.png}
+
+\small Impureté biaisée vers les variables continues ; permutation partagée entre variables
+corrélées. Associations, pas des causes.
+\end{frame}
+
+\begin{frame}{Limites}
+\begin{itemize}
+\item Six semaines de fin d'été, huit jours de test, trois plis de validation
+\item Source mise à jour avec environ une heure de retard
+\item Rapport de coûts choisi par nous, pas par l'opérateur
+\item Le modèle prédit un état du service, pas la demande
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Conclusion}
+\vspace{10pt}
+\Large
+À 30 minutes, la persistance est une référence très forte.
+
+\vspace{8pt}
+Les forêts la battent de peu en F1, réduisent le coût d'environ un sixième, et l'écart grandit à
+60 minutes.
+\end{frame}
+
+\end{document}

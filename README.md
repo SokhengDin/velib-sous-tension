@@ -25,6 +25,9 @@ Vérification manuelle : `md5sum data/velib-2026-10-08.csv.gz`.
 uv sync                      # Python 3.12, versions figées dans uv.lock
 uv run python -m velib.run   # audit, figures, expériences 30 et 60 min -> results/
 uv run python -m velib.compile   # rapport et slides PDF
+uv run python -m velib.latex     # rapport et slides LaTeX, chiffres repris de results/
+cd report && pdflatex report.tex && cd ..          # rapport (article)
+cd slides && pdflatex slides.tex && cd ..          # slides (Beamer, Madrid / beaver)
 ```
 
 ## Protocole
@@ -48,7 +51,8 @@ Extra-Trees, AdaBoost, gradient boosting ; références : classe majoritaire et 
 | `velib/features.py` | cible et variables (passé seulement, par station) |
 | `velib/experiment.py` | découpage, références, modèles, mesures, figures |
 | `velib/run.py` | point d'entrée |
-| `report/`, `slides/` | rapport et présentation (Typst) |
+| `report/`, `slides/` | rapport et présentation (Typst et LaTeX) |
+| `velib/latex.py` | écrit `report.tex` et `slides.tex` à partir de `results/` |
 
 ## Licence
 
