@@ -1,0 +1,9 @@
+{
+  "episodes": 8929,
+  "median_hours": 0.5,
+  "share_one_slot": 0.4922163736140665,
+  "time_in_episodes_over_2h": 0.5465396378596368,
+  "rate_max_station": 0.4716019417475728,
+  "rate_median_station": 0.06990291262135923,
+  "stations_over_25pct": 12
+}

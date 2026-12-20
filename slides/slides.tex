@@ -15,6 +15,8 @@
 \institute{M2 Machine Learning --- question A --- Université d'Évry}
 \date{décembre 2026}
 
+\newcommand{\note}[1]{{\small\color{darkgray}#1}}
+
 \begin{document}
 
 \begin{frame}
@@ -25,8 +27,8 @@
 \begin{itemize}
 \item \textbf{Cible} : moins de 2 vélos, ou station qui ne loue pas
 \item \textbf{Horizon} : 30 min (60 min en complément)
-\item \textbf{Population} : 80 stations, un modèle commun
-\item \textbf{Références} : classe majoritaire, persistance
+\item \textbf{Population} : 80 stations (50 Paris, 30 banlieue), un modèle commun
+\item \textbf{Références} : classe majoritaire, persistance (l'état futur = l'état courant)
 \end{itemize}
 \vspace{8pt}
 Cible : 10.9\,\% des lignes avant le test, 12.5\,\% en test.
@@ -34,7 +36,7 @@ Cible : 10.9\,\% des lignes avant le test, 12.5\,\% en test.
 
 \begin{frame}{Les données ne sont pas parfaites}
 \begin{columns}[T]
-\begin{column}{0.45\textwidth}
+\begin{column}{0.42\textwidth}
 \begin{itemize}
 \item 4\,139 instantanés, 25 août -- 8 oct.
 \item 10 interruptions, dont une de 28.0\,h
@@ -42,107 +44,191 @@ Cible : 10.9\,\% des lignes avant le test, 12.5\,\% en test.
 \item 1\,920 capacités manquantes
 \item 812 lignes hors location
 \item Trous laissés vides, jamais interpolés
+\item Heures UTC $\to$ heure de Paris
 \end{itemize}
 \end{column}
-\begin{column}{0.55\textwidth}
+\begin{column}{0.58\textwidth}
 \includegraphics[width=\linewidth]{target_by_hour.png}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Quand les stations se vident}
+\centering
+\includegraphics[height=0.68\textheight]{weekly_heatmap.png}
+
+\note{Banlieue vide en journée de semaine ; Paris chargé la nuit et le vendredi matin.}
+\end{frame}
+
+\begin{frame}{Où, et combien de temps}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\includegraphics[width=\linewidth]{station_map.png}
+\end{column}
+\begin{column}{0.58\textwidth}
+\includegraphics[width=\linewidth]{episode_length.png}
+
+\note{49\,\% des épisodes durent 15 min, mais 55\,\% du temps bloqué est dans des
+épisodes de plus de 2\,h : la persistance est forte.}
 \end{column}
 \end{columns}
 \end{frame}
 
 \begin{frame}{Protocole}
 \begin{itemize}
-\item Grille de 15 min par station, heure de Paris ; variables du passé seulement
+\item Variables du passé seulement, calculées par station
 \item \textbf{Validation croisée temporelle} : 3 semaines (8--14, 15--22, 24--30 sept.), chacune
   prédite par un modèle ajusté sur tout ce qui précède ; embargo aux frontières
-\item Taux historique et standardisation réajustés dans chaque pli
+\item Imputation et standardisation réajustées dans chaque pli (\texttt{Pipeline})
 \item Modèle retenu réajusté sur tout l'avant-test, \textbf{test du 1\textsuperscript{er} au 8 oct. évalué une fois}
 \item Seuils sur les prédictions hors pli : F1, et coût $c = c_{\mathrm{FN}}/c_{\mathrm{FP}} = 3$
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Toutes les familles du cours}
+\begin{frame}{Sélection des variables : une fuite trouvée}
 \centering\small
-\begin{tabular}{lrrrrr}
+\begin{tabular}{lr}
 \toprule
-Modèle & PR-AUC CV & F1 30 & Coût 30 & F1 60 & Coût 60 \\
+Variante (boosting, validation croisée) & PR-AUC CV \\
 \midrule
-persistance & --- & 0.735 & 0.132 & 0.668 & 0.165 \\
-Bayes naïf & 0.698 & 0.726 & 0.129 & 0.663 & 0.159 \\
-LDA & 0.733 & 0.738 & 0.128 & 0.673 & 0.157 \\
-$k$-PPV & 0.723 & 0.696 & 0.137 & 0.648 & 0.164 \\
-arbre élagué & 0.766 & 0.746 & 0.119 & 0.678 & 0.150 \\
-bagging & 0.813 & 0.751 & 0.114 & 0.690 & 0.143 \\
-forêt aléatoire & 0.830 & 0.757 & 0.110 & 0.695 & 0.138 \\
-Extra-Trees & 0.829 & 0.757 & 0.110 & 0.694 & 0.138 \\
-AdaBoost & 0.762 & 0.740 & 0.122 & 0.670 & 0.154 \\
-gradient boosting & 0.820 & 0.755 & 0.111 & 0.694 & 0.138 \\
+base (taux station $\times$ heure en échantillon) & 0.822 \\
+base sans taux station $\times$ heure & 0.834 \\
+base, taux station $\times$ heure hors semaine & 0.834 \\
+sans taux + mémoire de 4 h & 0.834 \\
+sans taux + âge de l'état courant & 0.833 \\
+sans taux + vélos la veille & 0.833 \\
+sans taux + état la semaine précédente & 0.834 \\
+sans taux + tendance des voisines & 0.833 \\
++ taux station $\times$ jour $\times$ heure (en échantillon) & 0.749 \\
+retenu : sans taux & 0.834 \\
 \bottomrule
 \end{tabular}
 
-\vspace{4pt}
-{\scriptsize Coût moyen au seuil de coût. Classe majoritaire : coût 0.374.}
+\vspace{6pt}
+\note{Le taux station $\times$ heure, estimé sur les lignes mêmes, retient l'état de chaque ligne.
+Aucun groupe ajouté ne gagne plus de 0,001.}
+\end{frame}
+
+\begin{frame}{Toutes les familles du cours}
+\centering\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Modèle & CV 30 & F1 30 & Coût 30 & CV 60 & F1 60 & Coût 60 \\
+\midrule
+persistance & --- & 0.735 & 0.132 & --- & 0.668 & 0.165 \\
+Bayes naïf & 0.698 & 0.727 & 0.132 & 0.643 & 0.660 & 0.163 \\
+LDA & 0.728 & 0.734 & 0.129 & 0.658 & 0.670 & 0.160 \\
+$k$-PPV & 0.743 & 0.709 & 0.130 & 0.672 & 0.649 & 0.159 \\
+arbre élagué & 0.786 & 0.749 & 0.118 & 0.702 & 0.677 & 0.152 \\
+bagging & 0.828 & 0.754 & 0.112 & 0.756 & 0.689 & 0.142 \\
+forêt aléatoire & 0.834 & 0.755 & 0.109 & 0.765 & 0.691 & 0.140 \\
+Extra-Trees & 0.831 & 0.755 & 0.112 & 0.760 & 0.691 & 0.142 \\
+AdaBoost & 0.783 & 0.743 & 0.118 & 0.675 & 0.669 & 0.154 \\
+gradient boosting & 0.834 & 0.755 & 0.109 & 0.769 & 0.697 & 0.138 \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Comparaison sur le test}
+\centering
+\includegraphics[height=0.78\textheight]{model_compare.png}
 \end{frame}
 
 \begin{frame}{Un gain petit mais réel}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
-\includegraphics[width=\linewidth]{h30/f1_by_day.png}
+\includegraphics[width=\linewidth]{gain_ci.png}
 \end{column}
 \begin{column}{0.5\textwidth}
-\begin{itemize}
-\item Gain de F1 de la forêt aléatoire sur la persistance (bootstrap des jours) :
-  \begin{itemize}
-  \item 30 min : [0.017\,;\,0.027]
-  \item 60 min : [0.020\,;\,0.034]
-  \end{itemize}
-\item Coût moyen : 17\,\% de moins à 30 min
-\item L'état ne change que dans 6.6\,\% des cas
-\item 25\,\% des blocages nouveaux anticipés
-\end{itemize}
+\includegraphics[width=\linewidth]{cv_folds.png}
+\end{column}
+\end{columns}
+\note{gradient boosting : F1 0.755 contre 0.735, coût $-$18\,\% à 30 min, $-$17\,\% à 60 min.}
+\end{frame}
+
+\begin{frame}{Classer le risque, choisir le seuil}
+\begin{columns}[T]
+\begin{column}{0.46\textwidth}
+\includegraphics[width=\linewidth]{h30/pr_curves.png}
+\end{column}
+\begin{column}{0.54\textwidth}
+\includegraphics[width=\linewidth]{h30/cost_threshold.png}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Probabilités et erreurs}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\includegraphics[width=\linewidth]{h30/calibration.png}
+\end{column}
+\begin{column}{0.58\textwidth}
+\includegraphics[width=\linewidth]{h30/confusion.png}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Quand le modèle se trompe}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\includegraphics[width=\linewidth]{h30/errors_by_hour.png}
+\end{column}
+\begin{column}{0.5\textwidth}
+\includegraphics[width=\linewidth]{h30/f1_by_day.png}
+\end{column}
+\end{columns}
+\note{Persistance : F1 nul sur les 6.6\,\% de lignes qui changent d'état ; le modèle
+anticipe 25\,\% des blocages nouveaux.}
+\end{frame}
+
+\begin{frame}{Par station et par zone}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\includegraphics[width=\linewidth]{h30/station_gain.png}
+\end{column}
+\begin{column}{0.58\textwidth}
+\includegraphics[width=\linewidth]{group_audit.png}
+
+\note{Taux de base différents : TPR, FPR et VPP ne s'égalisent pas à la fois (cours 6).}
 \end{column}
 \end{columns}
 \end{frame}
 
 \begin{frame}{Élagage : règle d'un écart-type}
 \begin{columns}[T]
-\begin{column}{0.55\textwidth}
+\begin{column}{0.6\textwidth}
 \includegraphics[width=\linewidth]{h30/tree_path.png}
 \end{column}
-\begin{column}{0.45\textwidth}
+\begin{column}{0.4\textwidth}
 \begin{itemize}
 \item $R_\alpha(T) = R(T) + \alpha |T|$
-\item $\alpha$ retenu : 0.0003
-\item Arbre lisible, F1 0.746 : bat déjà la persistance
+\item $\alpha$ retenu : 0.0001
+\item Arbre lisible, F1 0.749 : bat déjà la persistance
 \end{itemize}
 \end{column}
 \end{columns}
 \end{frame}
 
 \begin{frame}{Ce que le protocole change}
-\centering
-\begin{tabular}{lr}
-\toprule
-Forêt, 30 min & PR-AUC \\
-\midrule
-hors-sac (OOB), $m = 0{,}5$ & 0.838 \\
-lignes tirées au hasard & 0.834 \\
-validation croisée temporelle & 0.830 \\
-test chronologique & 0.831 \\
-\bottomrule
-\end{tabular}
-
-\vspace{10pt}
-OOB et tirage aléatoire laissent des créneaux voisins de 15 min des deux côtés : optimistes.
-À 60 min : 0.783 au hasard contre 0.762 en chronologique.
+\begin{columns}[T]
+\begin{column}{0.58\textwidth}
+\includegraphics[width=\linewidth]{protocol_bars.png}
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{itemize}
+\item OOB et tirage aléatoire : créneaux voisins de 15 min des deux côtés
+\item Optimistes, surtout à 60 min
+\item La validation croisée temporelle suit le test
+\end{itemize}
+\end{column}
+\end{columns}
 \end{frame}
 
 \begin{frame}{Importance : deux mesures, deux réponses}
 \centering
-\includegraphics[height=0.62\textheight]{h30/importance.png}
+\includegraphics[height=0.7\textheight]{h30/importance.png}
 
-\small Impureté biaisée vers les variables continues ; permutation partagée entre variables
-corrélées. Associations, pas des causes.
+\note{Impureté biaisée vers les variables continues ; permutation partagée entre variables corrélées.}
 \end{frame}
 
 \begin{frame}{Limites}
@@ -155,13 +241,11 @@ corrélées. Associations, pas des causes.
 \end{frame}
 
 \begin{frame}{Conclusion}
-\vspace{10pt}
-\Large
-À 30 minutes, la persistance est une référence très forte.
-
-\vspace{8pt}
-Les forêts la battent de peu en F1, réduisent le coût d'environ un sixième, et l'écart grandit à
-60 minutes.
+\begin{itemize}
+\item La persistance est une référence très forte : le temps bloqué tient dans de longs épisodes.
+\item Les ensembles d'arbres la battent de peu en F1 et réduisent le coût d'environ un sixième ; l'écart grandit à 60 min.
+\item Le protocole compte plus que le modèle : une variable qui fuyait faussait la validation.
+\end{itemize}
 \end{frame}
 
 \end{document}

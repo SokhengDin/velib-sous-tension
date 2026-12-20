@@ -4,9 +4,6 @@ import gc
 import json
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
@@ -23,9 +20,14 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
 from velib.data import TZ
-from velib.features import FEATURES
+from velib.features import FEATURES as ALL_FEATURES
+
+# feature groups kept by time-ordered cross-validation (velib/select_features.py, no test data)
+SELECTED = Path("results/selected_features.json")
+FEATURES = json.loads(SELECTED.read_text())["features"] if SELECTED.exists() else ALL_FEATURES
 
 SEED   = 2026
+JOBS   = 4                                    # forest workers: bounded so the shared box keeps memory headroom
 C      = 3                                   # cost ratio c_FN / c_FP: a missed empty station
                                              # strands a user, a false alert costs a check
 
@@ -36,13 +38,13 @@ FOLDS  = [("2026-09-08", "2026-09-15"),
 TEST   = ("2026-10-01", "2026-10-09")
 
 KNN    = ["fill", "bikes_available", "bikes_lag1", "bikes_lag4", "delta4", "hour_sin", "hour_cos",
-          "weekend", "nb_fill", "te_station_hour"]
+          "weekend", "nb_fill", "nb_blocked"]
 
 ALPHAS = [1e-6, 3e-6, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3]
 
 STATE  = ["y_now", "bikes_available", "mechanical_bikes", "electric_bikes", "docks_available",
-          "fill", "elec_share", "bikes_lag1", "bikes_lag2", "bikes_lag4", "bikes_lag8",
-          "delta1", "delta4", "roll4", "min4"]
+          "fill", "elec_share", "bikes_lag1", "bikes_lag2", "bikes_lag4", "bikes_lag8", "bikes_lag16",
+          "delta1", "delta4", "delta8", "roll4", "min4", "max4", "blocked_share_4h", "state_age"]
 
 
 # splits
@@ -66,18 +68,27 @@ def window(df, h, start, end):
 # target encoding, always fitted on the training part only
 
 def te_fit(tr, m=10):
+    """Blocked rate per station x hour x weekend, and per station x weekday x hour, shrunk to coarser rates."""
     station = tr.groupby("station_code").y_now.mean()
     cell    = tr.groupby(["station_code", tr.hour.astype(int), "weekend"]).y_now.agg(["sum", "count"])
     prior   = station.reindex(cell.index.get_level_values(0)).to_numpy()
-    return station, (cell["sum"] + m * prior) / (cell["count"] + m)
+    te      = (cell["sum"] + m * prior) / (cell["count"] + m)
+
+    fine    = tr.groupby(["station_code", "dow", tr.hour.astype(int)]).y_now.agg(["sum", "count"])
+    wk      = (fine.index.get_level_values(1) >= 5).astype(int)
+    prior2  = te.reindex(pd.MultiIndex.from_arrays([fine.index.get_level_values(0),
+                                                    fine.index.get_level_values(2), wk])).to_numpy()
+    te2     = (fine["sum"] + m * prior2) / (fine["count"] + m)
+    return station, te, te2
 
 
 def te_add(d, fit):
-    station, te = fit
-    key         = pd.MultiIndex.from_arrays([d.station_code, d.hour.astype(int), d.weekend])
-    v           = te.reindex(key).to_numpy()
-    fallback    = station.reindex(d.station_code).to_numpy()
-    return d.assign(te_station_hour=np.where(np.isnan(v), fallback, v))
+    station, te, te2 = fit
+    fallback = station.reindex(d.station_code).to_numpy()
+    v        = te.reindex(pd.MultiIndex.from_arrays([d.station_code, d.hour.astype(int), d.weekend])).to_numpy()
+    v        = np.where(np.isnan(v), fallback, v)
+    v2       = te2.reindex(pd.MultiIndex.from_arrays([d.station_code, d.dow, d.hour.astype(int)])).to_numpy()
+    return d.assign(te_station_hour=v, te_station_dow_hour=np.where(np.isnan(v2), v, v2))
 
 
 # models
@@ -85,7 +96,7 @@ def te_add(d, fit):
 def candidates() -> dict:
     imp  = lambda: SimpleImputer(strategy="median")
     sc   = lambda: StandardScaler()
-    rf   = lambda **k: make_pipeline(imp(), RandomForestClassifier(200, n_jobs=-1, random_state=SEED, **k))
+    rf   = lambda **k: make_pipeline(imp(), RandomForestClassifier(200, n_jobs=JOBS, random_state=SEED, **k))
 
     return {
         "naive_bayes"  : [({}, lambda: make_pipeline(imp(), sc(), GaussianNB()))],
@@ -100,16 +111,16 @@ def candidates() -> dict:
         "random_forest": [({"max_features": f, "min_leaf": l}, lambda f=f, l=l: rf(max_features=f, min_samples_leaf=l))
                           for f in ("sqrt", 0.5) for l in (20, 50)],
         "extra_trees"  : [({"max_features": f}, lambda f=f: make_pipeline(imp(), ExtraTreesClassifier(
-                              200, max_features=f, min_samples_leaf=20, n_jobs=-1, random_state=SEED)))
+                              200, max_features=f, min_samples_leaf=20, n_jobs=JOBS, random_state=SEED)))
                           for f in ("sqrt", 1.0)],
         "adaboost"     : [({"depth": d}, lambda d=d: make_pipeline(imp(), AdaBoostClassifier(
                               DecisionTreeClassifier(max_depth=d), n_estimators=100, learning_rate=0.5,
                               random_state=SEED)))
                           for d in (1, 2)],
         "boosting"     : [({"lr": lr, "leaves": n}, lambda lr=lr, n=n: HistGradientBoostingClassifier(
-                              learning_rate=lr, max_leaf_nodes=n, max_iter=300, early_stopping=False,
-                              random_state=SEED))
-                          for lr in (0.03, 0.1) for n in (15, 63)],
+                              learning_rate=lr, max_leaf_nodes=n, max_iter=400, l2_regularization=1.0,
+                              early_stopping=False, random_state=SEED))
+                          for lr in (0.03, 0.06) for n in (15, 31, 63)],
     }
 
 
@@ -190,7 +201,7 @@ def run(df: pd.DataFrame, h: int, out: Path) -> dict:
         if name == "tree":                   # one-standard-error rule: simplest tree within 1 SE
             best = max((r for r in runs if r[2] >= best[2] - best[3]), key=lambda r: r[0]["ccp_alpha"])
         params, make, mean, se, oof = best
-        chosen[name] = {"params": params, "make": make, "cv": mean, "se": se,
+        chosen[name] = {"params": params, "make": make, "cv": mean, "se": se, "oof": oof,
                         "thr_f1": best_threshold(y_oof, oof), "thr_cost": cost_threshold(y_oof, oof)}
         print(f"[{h}] {name}: {params} CV PR-AUC {mean:.4f} ± {se:.4f}", flush=True)
 
@@ -250,8 +261,8 @@ def run(df: pd.DataFrame, h: int, out: Path) -> dict:
     # 5. out-of-bag error on time-ordered data: tuning m without a validation set (TP 4)
     oob = []
     for f in ("sqrt", 0.33, 0.5, 1.0):
-        m = RandomForestClassifier(200, max_features=f, min_samples_leaf=chosen["random_forest"]["params"]["min_leaf"],
-                                   oob_score=True, n_jobs=-1, random_state=SEED)
+        m = RandomForestClassifier(100, max_features=f, min_samples_leaf=chosen["random_forest"]["params"]["min_leaf"],
+                                   oob_score=True, n_jobs=JOBS, random_state=SEED)
         m.fit(SimpleImputer(strategy="median").fit_transform(full[FEATURES]), full.y)
         oob.append({"max_features": str(f), "oob_pr_auc": average_precision_score(full.y, m.oob_decision_function_[:, 1])})
         del m
@@ -262,7 +273,7 @@ def run(df: pd.DataFrame, h: int, out: Path) -> dict:
     rf3      = chosen["random_forest"]["make"]().fit(tr3[FEATURES], tr3.y)
     impurity = pd.Series(rf3[-1].feature_importances_, FEATURES)
     perm     = permutation_importance(rf3, va3[FEATURES], va3.y, scoring="average_precision",
-                                      n_repeats=5, random_state=SEED, n_jobs=-1)
+                                      n_repeats=5, random_state=SEED, n_jobs=2)
     importance = pd.DataFrame({"impurity": impurity, "permutation": perm.importances_mean})
     importance["rank_impurity"]    = importance.impurity.rank(ascending=False).astype(int)
     importance["rank_permutation"] = importance.permutation.rank(ascending=False).astype(int)
@@ -270,8 +281,9 @@ def run(df: pd.DataFrame, h: int, out: Path) -> dict:
 
     no_state = [c for c in FEATURES if c not in STATE]
     bp       = chosen["boosting"]["params"]
-    abl      = HistGradientBoostingClassifier(learning_rate=bp["lr"], max_leaf_nodes=bp["leaves"], max_iter=300,
-                                              early_stopping=False, random_state=SEED).fit(tr3[no_state], tr3.y)
+    abl      = HistGradientBoostingClassifier(learning_rate=bp["lr"], max_leaf_nodes=bp["leaves"], max_iter=400,
+                                              l2_regularization=1.0, early_stopping=False,
+                                              random_state=SEED).fit(tr3[no_state], tr3.y)
     gb3      = chosen["boosting"]["make"]().fit(tr3[FEATURES], tr3.y)
     ablation = {"fold3_full_pr_auc"    : average_precision_score(va3.y, gb3.predict_proba(va3[FEATURES])[:, 1]),
                 "fold3_no_state_pr_auc": average_precision_score(va3.y, abl.predict_proba(va3[no_state])[:, 1])}
@@ -309,41 +321,11 @@ def run(df: pd.DataFrame, h: int, out: Path) -> dict:
     pd.DataFrame(by_day).to_csv(out / "by_day.csv", index=False)
     importance.to_csv(out / "importance.csv")
 
-    figures(te, preds, by_day, importance, pd.DataFrame(tuning), chosen, out, h, best_name)
+    # predictions kept on disk so every figure can be redrawn without refitting (velib/plots.py)
+    keep = ["slot", "station_code", "paris", "hour", "weekend", "y", "y_now"]
+    te[keep].assign(**{n: p for n, (p, _, _) in preds.items()}).to_parquet(out / "test_predictions.parquet")
+    oof_meta = pd.concat([va[keep].assign(fold=i + 1) for i, (_, va) in enumerate(folds)], ignore_index=True)
+    oof_meta.assign(**{n: c["oof"] for n, c in chosen.items()}).to_parquet(out / "cv_predictions.parquet")
     return summary
 
 
-def figures(te, preds, by_day, importance, tuning, chosen, out, h, best_name):
-    fig, ax = plt.subplots(figsize=(5, 4))
-    for n in ("persistence", "naive_bayes", "lda", "knn", "tree", "bagging", "random_forest",
-              "extra_trees", "adaboost", "boosting"):
-        p            = preds[n][0]
-        prec, rec, _ = precision_recall_curve(te.y, p)
-        ax.plot(rec, prec, lw=1, label=f"{n} ({average_precision_score(te.y, p):.2f})")
-    ax.axhline(te.y.mean(), ls=":", c="grey", label="majorité")
-    ax.set(xlabel="rappel", ylabel="précision", title=f"Test, horizon {h} min")
-    ax.legend(fontsize=6)
-    fig.tight_layout(); fig.savefig(out / "pr_curves.png", dpi=150); plt.close(fig)
-
-    bd      = pd.DataFrame(by_day).pivot(index="day", columns="model", values="f1")
-    fig, ax = plt.subplots(figsize=(5, 3))
-    bd.plot(ax=ax, marker="o")
-    ax.set(ylabel="F1", xlabel="", title=f"F1 par jour de test, {h} min")
-    ax.tick_params(axis="x", rotation=45, labelsize=7)
-    fig.tight_layout(); fig.savefig(out / "f1_by_day.png", dpi=150); plt.close(fig)
-
-    top     = importance.head(12)[::-1]
-    fig, axes = plt.subplots(1, 2, figsize=(7, 3.5), sharey=True)
-    top.impurity.plot.barh(ax=axes[0], color="tab:grey")
-    top.permutation.plot.barh(ax=axes[1])
-    axes[0].set(title="impureté (apprentissage)")
-    axes[1].set(title="permutation (validation)", xlabel="baisse de PR-AUC")
-    fig.tight_layout(); fig.savefig(out / "importance.png", dpi=150); plt.close(fig)
-
-    t       = tuning[tuning.model == "tree"]
-    fig, ax = plt.subplots(figsize=(5, 3))
-    ax.errorbar(t.ccp_alpha, t.cv_pr_auc, yerr=t.cv_se, marker="o", capsize=3)
-    ax.axvline(chosen["tree"]["params"]["ccp_alpha"], ls="--", c="tab:red", label="règle 1 écart-type")
-    ax.set(xscale="log", xlabel=r"$\alpha$", ylabel="PR-AUC (validation croisée)", title="Élagage CART")
-    ax.legend(fontsize=7)
-    fig.tight_layout(); fig.savefig(out / "tree_path.png", dpi=150); plt.close(fig)
