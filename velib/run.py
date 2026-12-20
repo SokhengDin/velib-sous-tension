@@ -1,6 +1,7 @@
 """python -m velib.run : audit, descriptive figures, experiments at 30 and 60 minutes."""
 
 import json
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -45,7 +46,8 @@ def main():
     g    = grid(raw)
     describe(g, OUT)
 
-    for h in (30, 60):
+    horizons = [int(a) for a in sys.argv[1:]] or [30, 60]
+    for h in horizons:
         run(build(g, h), h, OUT / f"h{h}")
 
 

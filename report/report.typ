@@ -1,4 +1,4 @@
-#set document(title: "Vélib' sous tension — départ impossible")
+#set document(title: "Vélib' sous tension — départ impossible", author: "Sokheng Din")
 #set page(paper: "a4", margin: (x: 2cm, y: 1.8cm), numbering: "1")
 #set text(lang: "fr", size: 10.5pt)
 #set par(justify: true, leading: 0.6em)
@@ -12,6 +12,10 @@
 #let grp  = csv("../results/h30/by_group.csv", row-type: dictionary)
 #let tun  = csv("../results/h30/tuning.csv", row-type: dictionary)
 
+#let fr = (majority: "classe majoritaire", persistence: "persistance", naive_bayes: "Bayes naïf",
+  lda: "LDA", knn: "k-PPV", tree: "arbre élagué", bagging: "bagging", random_forest: "forêt aléatoire",
+  extra_trees: "Extra-Trees", adaboost: "AdaBoost", boosting: "gradient boosting")
+#let nm(n) = fr.at(n, default: n)
 #let f(x, d: 3) = str(calc.round(float(x), digits: d))
 #let pct(x, d: 1) = str(calc.round(100 * float(x), digits: d)) + " %"
 #let ci(v) = "[" + f(v.at(0)) + " ; " + f(v.at(1)) + "]"
@@ -19,7 +23,7 @@
 #align(center)[
   #text(16pt, weight: "bold")[Vélib' sous tension : prévoir un départ impossible] \
   #v(2pt)
-  Projet M2 Machine Learning — question A — décembre 2026
+  Sokheng Din — M2 Machine Learning — question A — décembre 2026
 ]
 
 = Question
@@ -57,7 +61,7 @@ et #au.snapshots instantanés du 25 août au 8 octobre 2026. Les problèmes rep�
 
 Les instantanés sont ramenés sur une grille de 15 minutes par station (arrondi de l'heure de collecte,
 dernier relevé gardé). Les heures sont converties en heure de Paris (UTC+2) avant tout calcul
-calendaire. La cible concerne #pct(s30.prevalence.train) des lignes d'apprentissage et
+calendaire. La cible concerne #pct(s30.prevalence.refit) des lignes avant le test et
 #pct(s30.prevalence.test) en test. Elle varie fortement selon l'heure et la zone
 (@fig-hour) : en semaine, la banlieue se vide de 9 h à 19 h, Paris est plus chargé la nuit.
 
@@ -65,92 +69,97 @@ calendaire. La cible concerne #pct(s30.prevalence.train) des lignes d'apprentiss
 
 = Protocole
 
-*Découpage chronologique* (heure de Paris) : apprentissage du 25 août au 22 septembre
-(#s30.rows.train lignes), validation du 24 au 30 septembre (#s30.rows.val), test du 1#super[er] au
-8 octobre (#s30.rows.test). La coupure de 28 h sépare naturellement apprentissage et validation. Une
-ligne dont la cible tombe dans l'ensemble suivant est retirée (embargo). Aucun mélange aléatoire.
+#let fo = s30.folds
+*Découpage chronologique* (heure de Paris), aucun mélange aléatoire. Le test couvre le 1#super[er]
+au 8 octobre (#s30.rows.test lignes) et n'est évalué qu'une fois. Les réglages sont choisis par
+*validation croisée temporelle à origine glissante* : trois semaines de validation (8–14 sept.,
+15–22 sept., 24–30 sept.), chacune prédite par un modèle ajusté sur tout ce qui la précède. Une
+ligne dont la cible tombe au-delà d'une frontière est retirée (embargo). Le modèle retenu est
+ensuite réajusté sur toute la période avant le test (#s30.rows.refit lignes).
 
 *Variables*, toutes calculées par station avec le passé seulement : état courant (vélos mécaniques et
 électriques, bornettes, taux de remplissage, cible courante), retards à 15, 30, 60 et 120 min,
 variations, moyenne et minimum glissants sur une heure, état un jour avant le créneau cible, heure
 locale (sinus, cosinus), jour, week-end, jour férié, fin des vacances d'été, Paris ou banlieue,
 coordonnées, retard de mise à jour de la source, remplissage et part de stations bloquées chez les cinq
-voisines les plus proches au même instant, et un taux historique de blocage par station × heure ×
-week-end estimé sur l'apprentissage seul.
+voisines les plus proches au même instant. Un taux historique de blocage par station × heure ×
+week-end est réestimé dans chaque pli sur sa seule partie apprentissage.
 
-*Modèles*, trois familles du cours : paramétriques (Bayes naïf gaussien, LDA), non paramétrique
-($k$-PPV, $k in {25, 51, 101}$, vote pondéré, dix variables standardisées pour limiter le fléau de la
-dimension), arbres (CART élagué par coût-complexité, $alpha$ sur une grille) et ensembles (forêt
-aléatoire, boosting `HistGradientBoosting`). Imputation et standardisation sont ajustées sur
-l'apprentissage dans une chaîne `Pipeline`. Les hyperparamètres (grilles fixées avant tout résultat)
-sont choisis par aire sous la courbe précision-rappel (PR-AUC) en validation. Le test n'est évalué
-qu'une seule fois, après ces choix.
+*Modèles*, toutes les familles du cours : paramétriques (Bayes naïf gaussien, LDA), non
+paramétrique ($k$-PPV, $k in {25, 51, 101}$, vote pondéré, dix variables standardisées contre le fléau
+de la dimension), CART élagué par coût-complexité, et la suite du TP 4 : bagging, forêt aléatoire,
+Extra-Trees, AdaBoost, gradient boosting. Imputation et standardisation sont dans une chaîne
+`Pipeline`, ajustée dans chaque pli. Grilles fixées avant tout résultat, critère : PR-AUC moyenne
+sur les trois plis. Pour l'arbre, la règle d'un écart-type retient le $alpha$ le plus grand dont la
+PR-AUC reste à moins d'un écart-type du meilleur (@fig-tree).
 
-*Seuil.* Le seuil est un paramètre de décision, pas du modèle. Deux règles, réglées en validation :
-le F1 maximal, et le coût moyen minimal avec $c = c_"FN" slash c_"FP" = #s30.cost_ratio$ (une station
-vide non annoncée laisse un usager sans vélo ; une fausse alerte coûte une vérification). Pour une
-probabilité calibrée, la règle de Bayes à coûts donnerait le seuil $1 slash (1 + c) = 0,25$.
+*Seuil.* Le seuil est un paramètre de décision, pas du modèle. Deux règles, réglées sur les
+prédictions hors pli des trois semaines : le F1 maximal, et le coût moyen minimal avec
+$c = c_"FN" slash c_"FP" = #s30.cost_ratio$ (une station vide non annoncée laisse un usager sans
+vélo ; une fausse alerte coûte une vérification). Pour une probabilité calibrée, la règle de Bayes à
+coûts donnerait $1 slash (1 + c) = 0,25$.
 
-*Mesures.* PR-AUC, F1, précision, rappel, matrice de confusion ; résultats par zone et par jour ;
-intervalle à 95 % par bootstrap des jours de test (500 tirages de jours entiers, appariés entre modèles).
+*Mesures.* PR-AUC, F1, précision, rappel, matrice de confusion, coût moyen ; résultats par zone et
+par jour ; intervalle à 95 % par bootstrap des jours de test (500 tirages de jours entiers, appariés
+entre modèles).
 
 = Résultats
 
-#let row(s, n) = {
-  let r = s.test.at(n)
-  (n.replace("_", " "), f(r.pr_auc), f(r.f1), f(r.precision), f(r.recall))
+#let names = ("majority", "persistence", "naive_bayes", "lda", "knn", "tree", "bagging",
+              "random_forest", "extra_trees", "adaboost", "boosting")
+#let cvv(s, n) = if n in s.chosen { f(s.chosen.at(n).cv_pr_auc) } else { "—" }
+#let row(n) = {
+  let a = s30.test.at(n)
+  let b = s60.test.at(n)
+  (nm(n), cvv(s30, n), f(a.pr_auc), f(a.f1), f(a.mean_cost_at_cost_threshold),
+   f(b.pr_auc), f(b.f1), f(b.mean_cost_at_cost_threshold))
 }
-#let names = ("majority", "persistence", "naive_bayes", "lda", "knn", "tree", "random_forest", "boosting")
 
 #figure(
   table(
-    columns: 9, stroke: 0.4pt, inset: 3.5pt, align: (left,) + (right,) * 8,
+    columns: 8, stroke: 0.4pt, inset: 3.5pt, align: (left,) + (right,) * 7,
     table.header(
-      [], table.cell(colspan: 4, align: center)[*30 min*], table.cell(colspan: 4, align: center)[*60 min*],
-      [*Modèle*], [PR-AUC], [F1], [Préc.], [Rappel], [PR-AUC], [F1], [Préc.], [Rappel],
+      [], table.cell(colspan: 4, align: center)[*30 min*], table.cell(colspan: 3, align: center)[*60 min*],
+      [*Modèle*], [PR-AUC CV], [PR-AUC], [F1], [Coût], [PR-AUC], [F1], [Coût],
     ),
-    ..names.map(n => row(s30, n) + row(s60, n).slice(1)).flatten(),
+    ..names.map(row).flatten(),
   ),
-  caption: [Test (1#super[er]–8 octobre). La persistance donne un score binaire : sa PR-AUC est
-  pénalisée par construction, la comparaison juste est le F1 au seuil choisi.],
+  caption: [PR-AUC CV : moyenne des trois plis temporels (choix du modèle). Autres colonnes : test du
+  1#super[er] au 8 octobre, F1 au seuil F1, coût moyen au seuil de coût ($c = #s30.cost_ratio$). La
+  persistance donne un score binaire : sa PR-AUC est pénalisée par construction, comparer F1 et coût.],
 ) <tab-main>
 
-#let rf30 = s30.test.random_forest
-#let ps30 = s30.test.persistence
+#let best = s30.best_cv
+#let bt   = s30.test.at(best)
+#let ps   = s30.test.persistence
 #let d30  = s30.dispersion
 #let d60  = s60.dispersion
 
-À 30 minutes (@tab-main), la forêt aléatoire atteint un F1 de #f(rf30.f1) contre #f(ps30.f1) pour la
-persistance. Le gain apparié vaut #ci(d30.random_forest.f1_gain_vs_persistence) (positif dans
-#pct(d30.random_forest.share_gain_positive, d: 0) des tirages) : réel mais petit, car l'état change
-rarement en 30 minutes (#pct(s30.changes.share_changing_state) des lignes de test). À 60 minutes,
-la persistance se dégrade (F1 #f(s60.test.persistence.f1)) et l'écart grandit
-(#ci(d60.random_forest.f1_gain_vs_persistence)). La forêt et le boosting sont indiscernables ;
-LDA égale la persistance en F1, Bayes naïf et le $k$-PPV restent en dessous, l'arbre élagué seul la
-dépasse déjà (F1 #f(s30.test.tree.f1)).
-Le gain se maintient chaque jour de test (@fig-day) ; le dimanche 4 octobre est le plus difficile pour tous les modèles.
-
-Matrice de confusion de la forêt à 30 min (test) : #rf30.tp vrais positifs, #rf30.fp faux positifs,
-#rf30.fn faux négatifs, #rf30.tn vrais négatifs ; la persistance commet #ps30.fn faux négatifs et
-#ps30.fp faux positifs.
+#let cut(s) = 1 - float(s.test.at(s.best_cv).mean_cost_at_cost_threshold) / float(s.test.persistence.mean_cost_at_cost_threshold)
+La validation croisée temporelle retient la *#nm(best)* (PR-AUC CV
+#f(s30.chosen.at(best).cv_pr_auc) ± #f(s30.chosen.at(best).cv_se)) ; Extra-Trees et boosting sont à
+moins d'un écart-type, le bagging juste derrière. Sur le test à 30 min (@tab-main), elle atteint un F1
+de #f(bt.f1) contre #f(ps.f1) pour la persistance : gain apparié #ci(d30.at(best).f1_gain_vs_persistence),
+positif dans #pct(d30.at(best).share_gain_positive, d: 0) des tirages. Au seuil de coût, son coût
+moyen est #f(bt.mean_cost_at_cost_threshold) contre #f(ps.mean_cost_at_cost_threshold), soit
+#pct(cut(s30), d: 0) de moins. L'arbre élagué seul bat déjà la persistance (gain
+#ci(d30.tree.f1_gain_vs_persistence)) ; LDA l'égale ; Bayes naïf et le $k$-PPV restent en dessous en
+F1 ; AdaBoost reste loin des forêts. Le seuil de coût retenu pour la forêt,
+#f(s30.chosen.random_forest.thr_cost), est proche de la valeur théorique 0,25.
+À 60 minutes, la persistance tombe à un F1 de #f(s60.test.persistence.f1) et le gain du meilleur
+modèle (#nm(s60.best_cv)) vaut #ci(d60.at(s60.best_cv).f1_gain_vs_persistence), coût
+réduit de #pct(cut(s60), d: 0).
 
 #grid(columns: 2, gutter: 8pt,
-  figure(image("../results/h30/pr_curves.png"), caption: [Courbes précision-rappel, 30 min.]),
-  [#figure(image("../results/h30/f1_by_day.png"), caption: [F1 par jour de test, boosting et persistance.]) <fig-day>],
+  figure(image("../results/h30/pr_curves.png"), caption: [Courbes précision-rappel, test, 30 min.]),
+  [#figure(image("../results/h30/tree_path.png"), caption: [Élagage CART : PR-AUC par pli temporel
+  (moyenne ± écart-type) et choix par la règle d'un écart-type.]) <fig-tree>],
 )
-
-*Coût* ($c = #s30.cost_ratio$, seuil réglé en validation, coût moyen par station et par créneau) :
-#for n in ("majority", "persistence", "random_forest", "boosting") [
-  #n.replace("_", " ") #f(s30.test.at(n).mean_cost_at_cost_threshold) (30 min),
-  #f(s60.test.at(n).mean_cost_at_cost_threshold) (60 min) ;
-]
-seuil retenu pour la forêt à 30 min : #f(s30.test.random_forest.cost_threshold), proche de la valeur
-théorique 0,25.
 
 #let g(m, z) = grp.find(r => r.model == m and r.group == z)
 #let gr(m, z) = {
   let r = g(m, z)
-  (z, m.replace("_", " "), r.n, pct(r.prevalence), f(r.tpr) + " ± " + f(1.96 * float(r.tpr_se), d: 3),
+  (z, nm(m), r.n, pct(r.prevalence), f(r.tpr) + " ± " + f(1.96 * float(r.tpr_se), d: 3),
    f(r.fpr), f(r.precision))
 }
 #figure(
@@ -158,40 +167,51 @@ théorique 0,25.
     table.header[*Zone*][*Modèle*][$n$][*Taux de base*][*TPR (IC 95 %)*][*FPR*][*VPP*],
     ..("Paris", "banlieue").map(z => ("persistence", "random_forest").map(m => gr(m, z))).flatten(),
   ),
-  caption: [Audit par zone, test à 30 min, seuil F1. Effectifs publiés : les 30 stations de banlieue
-  couvrent 23 communes, aucune commune isolée n'est interprétable.],
+  caption: [Audit par zone, test à 30 min, seuil F1. Les 30 stations de banlieue couvrent 23
+  communes : aucune commune isolée n'est interprétable.],
 ) <tab-group>
 
 *Par zone* (@tab-group), le gain sur la persistance existe dans les deux groupes. Le taux de base
 diffère (#pct(g("persistence", "banlieue").prevalence) en banlieue, #pct(g("persistence", "Paris").prevalence)
-à Paris) : comme pour l'équité au cours 6, on ne peut pas égaliser à la fois TPR, FPR et VPP entre
-les deux zones.
+à Paris) : comme au cours 6, TPR, FPR et VPP ne peuvent pas être égalisés à la fois entre les deux
+zones.
+
+= Ce que le protocole change
 
 #let rs = s30.random_split
-*Découpage aléatoire.* La même forêt, évaluée sur un tirage aléatoire de 30 % des lignes, annonce une
-PR-AUC de #f(rs.random_split_pr_auc) et un F1 de #f(rs.random_split_f1), contre #f(rs.chrono_test_pr_auc)
-et #f(rs.chrono_test_f1) sur le test chronologique. L'écart est ici faible (feuilles d'au moins 50
-lignes, peu de mémorisation), mais il va dans le sens attendu : des créneaux voisins de 15 minutes se
-retrouvent des deux côtés. Rien ne garantissait qu'il soit faible ; seul le découpage chronologique
-mesure ce qui vient après.
+#let oo = s30.oob
+*Découpage aléatoire.* La même forêt, évaluée sur 30 % des lignes tirées au hasard, annonce une
+PR-AUC de #f(rs.random_split_pr_auc) contre #f(rs.chrono_test_pr_auc) sur le test chronologique.
+L'écart est faible à 30 minutes, plus net à 60 (#f(s60.random_split.random_split_pr_auc) contre
+#f(s60.random_split.chrono_test_pr_auc)), et toujours dans le sens attendu : des créneaux voisins de
+15 minutes tombent des deux côtés. Rien ne garantissait qu'il soit faible ; seul le découpage chronologique mesure ce qui vient après.
+
+*Erreur hors-sac.* Le TP 4 règle $m$ (`max_features`) par l'erreur out-of-bag. Ici, la PR-AUC hors-sac
+vaut #oo.map(o => o.max_features + " : " + f(o.oob_pr_auc)).join(", ") ; la validation croisée
+temporelle donne #f(s30.chosen.random_forest.cv_pr_auc) pour la forêt retenue.
+L'erreur hors-sac désigne le même $m$, mais surestime légèrement la performance (test : #f(s30.test.random_forest.pr_auc)) : une ligne hors-sac a ses
+voisines à 15 minutes dans l'échantillon bootstrap, la même fuite que le découpage aléatoire. Elle
+peut guider $m$ ; elle ne remplace pas une estimation chronologique.
 
 = Erreurs et apport des variables
 
-*Changements d'état.* La persistance a par construction un F1 nul sur les lignes où l'état change.
-Le boosting y obtient #f(s30.changes.boosting_f1_on_changes) et anticipe
-#pct(s30.changes.boosting_recall_new_blocks, d: 0) des blocages nouveaux à 30 min : c'est là que
-se trouve l'essentiel de l'apport du modèle. Les autres erreurs sont des stations à la limite (un ou deux vélos)
-dont l'état oscille d'un créneau à l'autre.
+*Changements d'état.* La persistance a par construction un F1 nul sur les lignes où l'état change
+(#pct(s30.changes.share_changing_state) du test à 30 min). Le meilleur modèle y obtient
+#f(s30.changes.best_f1_on_changes) et anticipe #pct(s30.changes.best_recall_new_blocks, d: 0) des
+blocages nouveaux : c'est là que se trouve l'essentiel de son apport. Les autres erreurs sont des
+stations à un ou deux vélos dont l'état oscille d'un créneau à l'autre.
 
-*Variables* (@fig-imp). Le minimum glissant sur une heure domine (importance partagée avec les
-variables d'état corrélées : retirées ensemble, elles coûtent bien plus que chacune seule), suivi du taux historique par heure,
-de la moyenne glissante et du nombre de vélos courant. Sans le bloc « état courant et passé
-récent », la PR-AUC de validation tombe de #f(calc.max(..tun.filter(r => r.model == "boosting").map(r => float(r.val_pr_auc)))) à
-#f(s30.ablation.boosting_without_current_state_pr_auc_val) : le calendrier et la station seuls
-expliquent une part du risque mais pas l'état précis. Ces importances décrivent le modèle, non des
-causes : un minimum faible accompagne un blocage, il ne le provoque pas.
+*Variables* (@fig-imp, forêt du troisième pli). Par permutation, le nombre de vélos courant, l'état courant et la moyenne glissante dominent, puis
+l'heure et le taux historique. Les deux mesures divergent : le minimum glissant est 4#super[e] par
+impureté et 8#super[e] par permutation, l'heure (sinus) 9#super[e] et 5#super[e]. L'impureté avantage
+les variables continues, riches en découpes ; la permutation partage l'importance entre variables
+d'état corrélées, qui se remplacent quand on les retire une à une. Sans le bloc « état courant et passé
+récent », la PR-AUC du boosting sur la troisième semaine tombe de #f(s30.ablation.fold3_full_pr_auc)
+à #f(s30.ablation.fold3_no_state_pr_auc). Ces importances décrivent le modèle, non des causes.
 
-#figure(image("../results/h30/importance.png", width: 58%), caption: [Baisse de PR-AUC en validation par permutation (boosting, 30 min).]) <fig-imp>
+#figure(image("../results/h30/importance.png", width: 80%), caption: [Importance par impureté
+(calculée sur l'apprentissage, biaisée vers les variables continues) et par permutation (baisse de
+PR-AUC sur la semaine de validation), forêt, 30 min.]) <fig-imp>
 
 = Limites
 
@@ -199,19 +219,19 @@ causes : un minimum faible accompagne un blocage, il ne le provoque pas.
   valide pour l'hiver, des grèves ou des travaux.
 - La coupure de 28 h et les instantanés incomplets retirent des lignes ; l'heure de mise à jour de la
   source retarde d'environ une heure, si bien que « l'état courant » est souvent déjà ancien.
-- Les quatre stations hors location sont rares ; leur cible est fiable mais peu représentée.
+- Trois plis de validation seulement : l'écart-type de la PR-AUC CV est grossier.
 - Le rapport de coûts $c = #s30.cost_ratio$ est un choix : un opérateur qui pèse autrement une station
   vide manquée et une fausse alerte obtient un autre seuil, sans changer le modèle.
 - L'intervalle de confiance repose sur huit jours de test : il reste large.
 
 = Conclusion
 
-Prévoir un départ impossible à 30 minutes est surtout une affaire de persistance : l'état courant
-suffit dans plus de 93 % des cas. Une forêt aléatoire construite sur l'état récent, le calendrier et le
-voisinage améliore modestement mais nettement le F1 et classe bien mieux le risque (PR-AUC), en
-détectant une partie des blocages à venir que la persistance ne peut pas voir. L'apport croît avec
-l'horizon. Un modèle simple, évalué sur des jours jamais vus, suffit ; la performance reste datée de
-la période collectée.
+À 30 minutes, la persistance est une référence très forte : l'état ne change que dans
+#pct(s30.changes.share_changing_state) des cas. Toutes les familles du cours ont été comparées sous le
+même protocole temporel. Les ensembles d'arbres la battent nettement mais modestement en F1, réduisent
+le coût d'environ un sixième et classent bien mieux le risque, en anticipant une partie des blocages
+que la persistance ne peut pas voir. L'arbre élagué, lisible, capte déjà une part de ce gain. L'écart
+grandit à 60 minutes. Ces résultats sont datés de la période collectée.
 
 #v(4pt)
 #text(9pt)[Données : Vélib' Métropole, disponibilité en temps réel, Paris Data, licence ODbL. Code et

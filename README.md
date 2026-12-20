@@ -29,9 +29,16 @@ uv run python -m velib.compile   # rapport et slides PDF
 
 ## Protocole
 
-Découpage chronologique en heure de Paris : apprentissage 25 août – 22 sept., validation
-24 – 30 sept., test 1er – 8 oct. Les lignes dont la cible tombe dans l'ensemble suivant sont
-retirées. Réglages et seuils choisis sur la validation ; le test n'est évalué qu'une fois.
+Découpage chronologique en heure de Paris, aucun mélange aléatoire.
+
+- Réglages : validation croisée temporelle à origine glissante sur trois semaines (8–14, 15–22,
+  24–30 sept.), chaque semaine prédite par un modèle ajusté sur tout ce qui la précède, embargo aux
+  frontières.
+- Seuils (F1 et coût, `c = 3`) choisis sur les prédictions hors pli.
+- Modèle retenu réajusté sur toute la période avant le test, puis test du 1er au 8 oct. évalué une fois.
+
+Modèles : Bayes naïf, LDA, k-PPV, CART élagué (règle d'un écart-type), bagging, forêt aléatoire,
+Extra-Trees, AdaBoost, gradient boosting ; références : classe majoritaire et persistance.
 
 ## Structure
 
