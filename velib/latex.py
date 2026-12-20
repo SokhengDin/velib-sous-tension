@@ -1,8 +1,3 @@
-"""python -m velib.latex : write report/report.tex and slides/slides.tex from results/.
-
-Same text and figures as the Typst report and slides; numbers come from results/.
-"""
-
 import csv
 import json
 import re
@@ -136,10 +131,11 @@ REPORT = r"""\documentclass[10pt,a4paper]{article}
 \usepackage[margin=1.9cm]{geometry}
 \usepackage{amsmath}
 \usepackage{graphicx}
+\usepackage{float}
 \usepackage{booktabs}
 \usepackage{caption}
 \usepackage{subcaption}
-\usepackage[hidelinks]{hyperref}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
 \captionsetup{font=small}
 \graphicspath{{../results/}}
 \setlength{\parskip}{2pt}
@@ -165,7 +161,7 @@ Le fichier figé (md5 \texttt{02ab1e3f\ldots5dc7}, vérifié par le code) contie
 @@stations@@ stations (@@paris@@ à Paris, 30 en banlieue sur @@communes@@ communes) et @@snapshots@@
 instantanés du 25 août au 8 octobre 2026.
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{lrp{8.8cm}}
 \toprule
@@ -190,14 +186,14 @@ se vide en journée, Paris est plus chargé la nuit et le vendredi matin. Elle d
 station (figure~\ref{fig:desc}) : la médiane des stations est bloquée @@rate_med@@ du temps, la plus
 touchée @@rate_max@@ ; @@over25@@ stations dépassent 25\,\%.
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{weekly_heatmap.png}
 \caption{Part des stations bloquées par jour et heure locale.}
 \label{fig:week}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \begin{subfigure}{0.42\linewidth}
 \includegraphics[width=\linewidth]{station_map.png}
@@ -254,7 +250,7 @@ par bootstrap des jours de test (500 tirages, appariés entre modèles).
 
 \section{Résultats}
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{lrrrrrrrr}
 \toprule
@@ -278,14 +274,14 @@ test à 30 min, il atteint un F1 de @@best_f1@@ contre @@pers_f1@@ pour la persi
 meilleur modèle (@@best60@@) gagne @@gain60@@ et réduit le coût de @@cut60@@
 (figures~\ref{fig:compare} et~\ref{fig:gain}).
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{model_compare.png}
 \caption{F1 et coût moyen sur le test, par modèle et horizon ; pointillés : persistance.}
 \label{fig:compare}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \begin{subfigure}{0.49\linewidth}
 \includegraphics[width=\linewidth]{gain_ci.png}
@@ -299,7 +295,7 @@ meilleur modèle (@@best60@@) gagne @@gain60@@ et réduit le coût de @@cut60@@
 \caption{Gain et stabilité.}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \begin{subfigure}{0.49\linewidth}
 \includegraphics[width=\linewidth]{h30/pr_curves.png}
@@ -317,7 +313,7 @@ Le seuil de coût retenu (@@thr_cost@@) est proche de 0,25 et la courbe de coût
 (figure~\ref{fig:cost}) : le choix du seuil est robuste. Le modèle est bien calibré sur le test, ce
 qui explique cet accord avec la règle de Bayes à coûts.
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabular}{llrrrrr}
 \toprule
@@ -336,7 +332,7 @@ de quelques fausses alertes de plus ; la précision reste proche de celle de la 
 
 \section{Ce que le protocole change}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \begin{subfigure}{0.49\linewidth}
 \includegraphics[width=\linewidth]{protocol_bars.png}
@@ -357,7 +353,7 @@ ne remplace pas une estimation chronologique. La validation croisée temporelle,
 
 \section{Erreurs et apport des variables}
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \begin{subfigure}{0.49\linewidth}
 \includegraphics[width=\linewidth]{h30/errors_by_hour.png}
@@ -376,7 +372,7 @@ change (@@share_change@@ du test). Le meilleur modèle y obtient @@f1_changes@@ 
 en journée (8\,h--20\,h), quand les stations changent le plus, et sur des stations à un ou deux vélos
 dont l'état oscille.
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.8\linewidth]{h30/importance.png}
 \caption{Importance par impureté (apprentissage) et par permutation (validation), forêt du troisième pli.}
@@ -405,7 +401,7 @@ de la période collectée.
 
 \vspace{3pt}
 {\small Données : Vélib' Métropole, disponibilité en temps réel, Paris Data, licence ODbL. Code et
-reproduction : github.com/SokhengDin/velib-sous-tension.}
+reproduction : \url{https://github.com/SokhengDin/velib-sous-tension}.\par}
 
 \end{document}
 """

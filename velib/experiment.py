@@ -1,11 +1,9 @@
-"""Time-ordered cross-validation for tuning, refit on train + validation, a single final test."""
-
 import gc
 import json
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
+
+from pathlib import Path
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.ensemble import (AdaBoostClassifier, ExtraTreesClassifier,
                               HistGradientBoostingClassifier, RandomForestClassifier)
@@ -27,7 +25,7 @@ SELECTED = Path("results/selected_features.json")
 FEATURES = json.loads(SELECTED.read_text())["features"] if SELECTED.exists() else ALL_FEATURES
 
 SEED   = 2026
-JOBS   = 4                                    # forest workers: bounded so the shared box keeps memory headroom
+JOBS   = 4                                   # forest workers: bounded so the shared box keeps memory headroom
 C      = 3                                   # cost ratio c_FN / c_FP: a missed empty station
                                              # strands a user, a false alert costs a check
 
@@ -66,7 +64,6 @@ def window(df, h, start, end):
 
 
 # target encoding, always fitted on the training part only
-
 def te_fit(tr, m=10):
     """Blocked rate per station x hour x weekend, and per station x weekday x hour, shrunk to coarser rates."""
     station = tr.groupby("station_code").y_now.mean()

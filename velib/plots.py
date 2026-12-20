@@ -1,5 +1,3 @@
-"""python -m velib.plots : every figure, from the data and results/ (no model is refitted)."""
-
 import json
 from pathlib import Path
 

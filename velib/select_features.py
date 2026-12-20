@@ -1,15 +1,10 @@
-"""python -m velib.select_features : choose feature groups by time-ordered cross-validation (no test data).
-
-Each candidate group is added to the base set alone; a group is kept when it raises the mean PR-AUC of
-the three validation weeks. Gradient boosting is used because it is fast and handles missing values.
-"""
-
 import json
 import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from pathlib import Path
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.metrics import average_precision_score
 

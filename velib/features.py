@@ -1,5 +1,3 @@
-"""Target and features. Every feature at slot t uses data from slots <= t only."""
-
 import holidays
 import numpy as np
 import pandas as pd

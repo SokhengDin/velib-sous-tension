@@ -1,5 +1,3 @@
-"""python -m velib.run : audit, descriptive figures, experiments at 30 and 60 minutes."""
-
 import json
 import sys
 from pathlib import Path

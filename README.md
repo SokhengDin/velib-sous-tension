@@ -1,4 +1,4 @@
-# Vélib' sous tension — départ impossible
+# Vélib sous tension: départ impossible
 
 Question A : prévoir, 30 minutes à l'avance (et 60 en complément), si une station Vélib' sera en
 situation de départ impossible. Modèle commun aux 80 stations.
@@ -60,4 +60,4 @@ Extra-Trees, AdaBoost, gradient boosting ; références : classe majoritaire et 
 
 ## Licence
 
-Code sous licence MIT. Données Vélib' sous ODbL.
+Code sous licence MIT. Données Vélib sous ODbL.

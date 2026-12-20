@@ -1,5 +1,3 @@
-"""python -m velib.compile : report and slides to PDF."""
-
 import typst
 
 FONTS = ["slides/fonts"]

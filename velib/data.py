@@ -1,11 +1,9 @@
-"""Load, check and audit the frozen Vélib' file; build the 15-minute station grid."""
-
 import hashlib
 import urllib.request
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
+
+from pathlib import Path
 
 URL      = "https://docs.ambroise.cloud/velib/velib-2026-10-08.csv.gz"
 MD5      = "02ab1e3fdac10579e4ce93d1540a5dc7"

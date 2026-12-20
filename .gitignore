@@ -11,3 +11,6 @@ run.log
 *.toc
 *.vrb
 *.synctex.gz
+
+
+.DS_Store
