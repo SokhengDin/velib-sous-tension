@@ -424,7 +424,7 @@ SLIDES = r"""\documentclass[aspectratio=169,11pt]{beamer}
 \institute{M2 Machine Learning --- question A --- Université d'Évry}
 \date{décembre 2026}
 
-\newcommand{\note}[1]{{\small\color{darkgray}#1}}
+\newcommand{\smallnote}[1]{{\small\color{darkgray}#1}}
 
 \begin{document}
 
@@ -466,7 +466,7 @@ Cible : @@prev_refit@@ des lignes avant le test, @@prev_test@@ en test.
 \centering
 \includegraphics[height=0.68\textheight]{weekly_heatmap.png}
 
-\note{Banlieue vide en journée de semaine ; Paris chargé la nuit et le vendredi matin.}
+\smallnote{Banlieue vide en journée de semaine ; Paris chargé la nuit et le vendredi matin.}
 \end{frame}
 
 \begin{frame}{Où, et combien de temps}
@@ -477,7 +477,7 @@ Cible : @@prev_refit@@ des lignes avant le test, @@prev_test@@ en test.
 \begin{column}{0.58\textwidth}
 \includegraphics[width=\linewidth]{episode_length.png}
 
-\note{@@one_slot@@ des épisodes durent 15 min, mais @@over2h@@ du temps bloqué est dans des
+\smallnote{@@one_slot@@ des épisodes durent 15 min, mais @@over2h@@ du temps bloqué est dans des
 épisodes de plus de 2\,h : la persistance est forte.}
 \end{column}
 \end{columns}
@@ -505,7 +505,7 @@ Variante (boosting, validation croisée) & PR-AUC CV \\
 \end{tabular}
 
 \vspace{6pt}
-\note{Le taux station $\times$ heure, estimé sur les lignes mêmes, retient l'état de chaque ligne.
+\smallnote{Le taux station $\times$ heure, estimé sur les lignes mêmes, retient l'état de chaque ligne.
 Aucun groupe ajouté ne gagne plus de 0,001.}
 \end{frame}
 
@@ -534,7 +534,7 @@ Modèle & CV 30 & F1 30 & Coût 30 & CV 60 & F1 60 & Coût 60 \\
 \includegraphics[width=\linewidth]{cv_folds.png}
 \end{column}
 \end{columns}
-\note{@@best@@ : F1 @@best_f1@@ contre @@pers_f1@@, coût $-$@@cut30@@ à 30 min, $-$@@cut60@@ à 60 min.}
+\smallnote{@@best@@ : F1 @@best_f1@@ contre @@pers_f1@@, coût $-$@@cut30@@ à 30 min, $-$@@cut60@@ à 60 min.}
 \end{frame}
 
 \begin{frame}{Classer le risque, choisir le seuil}
@@ -568,7 +568,7 @@ Modèle & CV 30 & F1 30 & Coût 30 & CV 60 & F1 60 & Coût 60 \\
 \includegraphics[width=\linewidth]{h30/f1_by_day.png}
 \end{column}
 \end{columns}
-\note{Persistance : F1 nul sur les @@share_change@@ de lignes qui changent d'état ; le modèle
+\smallnote{Persistance : F1 nul sur les @@share_change@@ de lignes qui changent d'état ; le modèle
 anticipe @@new_blocks@@ des blocages nouveaux.}
 \end{frame}
 
@@ -580,7 +580,7 @@ anticipe @@new_blocks@@ des blocages nouveaux.}
 \begin{column}{0.58\textwidth}
 \includegraphics[width=\linewidth]{group_audit.png}
 
-\note{Taux de base différents : TPR, FPR et VPP ne s'égalisent pas à la fois (cours 6).}
+\smallnote{Taux de base différents : TPR, FPR et VPP ne s'égalisent pas à la fois (cours 6).}
 \end{column}
 \end{columns}
 \end{frame}
@@ -619,7 +619,7 @@ anticipe @@new_blocks@@ des blocages nouveaux.}
 \centering
 \includegraphics[height=0.7\textheight]{h30/importance.png}
 
-\note{Impureté biaisée vers les variables continues ; permutation partagée entre variables corrélées.}
+\smallnote{Impureté biaisée vers les variables continues ; permutation partagée entre variables corrélées.}
 \end{frame}
 
 \begin{frame}{Limites}

@@ -9,13 +9,13 @@
 \graphicspath{{../results/}}
 \setbeamertemplate{navigation symbols}{}
 
-\title[Vélib' sous tension]{Vélib' sous tension}
+\title[Vélib' sous tension]{Vélib sous tension}
 \subtitle{Prévoir un départ impossible, 30 minutes à l'avance}
 \author{Sokheng Din}
-\institute{M2 Machine Learning --- question A --- Université d'Évry}
-\date{décembre 2026}
+\institute{M2 Machine Learning, Question A, Université d'Évry}
+\date{19 Décembre 2026}
 
-\newcommand{\note}[1]{{\small\color{darkgray}#1}}
+\newcommand{\smallnote}[1]{{\small\color{darkgray}#1}}
 
 \begin{document}
 
@@ -57,7 +57,7 @@ Cible : 10.9\,\% des lignes avant le test, 12.5\,\% en test.
 \centering
 \includegraphics[height=0.68\textheight]{weekly_heatmap.png}
 
-\note{Banlieue vide en journée de semaine ; Paris chargé la nuit et le vendredi matin.}
+\smallnote{Banlieue vide en journée de semaine, Paris chargé la nuit et le vendredi matin.}
 \end{frame}
 
 \begin{frame}{Où, et combien de temps}
@@ -68,7 +68,7 @@ Cible : 10.9\,\% des lignes avant le test, 12.5\,\% en test.
 \begin{column}{0.58\textwidth}
 \includegraphics[width=\linewidth]{episode_length.png}
 
-\note{49\,\% des épisodes durent 15 min, mais 55\,\% du temps bloqué est dans des
+\smallnote{49\,\% des épisodes durent 15 min, mais 55\,\% du temps bloqué est dans des
 épisodes de plus de 2\,h : la persistance est forte.}
 \end{column}
 \end{columns}
@@ -78,7 +78,7 @@ Cible : 10.9\,\% des lignes avant le test, 12.5\,\% en test.
 \begin{itemize}
 \item Variables du passé seulement, calculées par station
 \item \textbf{Validation croisée temporelle} : 3 semaines (8--14, 15--22, 24--30 sept.), chacune
-  prédite par un modèle ajusté sur tout ce qui précède ; embargo aux frontières
+  prédite par un modèle ajusté sur tout ce qui précède, embargo aux frontières
 \item Imputation et standardisation réajustées dans chaque pli (\texttt{Pipeline})
 \item Modèle retenu réajusté sur tout l'avant-test, \textbf{test du 1\textsuperscript{er} au 8 oct. évalué une fois}
 \item Seuils sur les prédictions hors pli : F1, et coût $c = c_{\mathrm{FN}}/c_{\mathrm{FP}} = 3$
@@ -105,7 +105,7 @@ retenu : sans taux & 0.834 \\
 \end{tabular}
 
 \vspace{6pt}
-\note{Le taux station $\times$ heure, estimé sur les lignes mêmes, retient l'état de chaque ligne.
+\smallnote{Le taux station $\times$ heure, estimé sur les lignes mêmes, retient l'état de chaque ligne.
 Aucun groupe ajouté ne gagne plus de 0,001.}
 \end{frame}
 
@@ -143,7 +143,7 @@ gradient boosting & 0.834 & 0.755 & 0.109 & 0.769 & 0.697 & 0.138 \\
 \includegraphics[width=\linewidth]{cv_folds.png}
 \end{column}
 \end{columns}
-\note{gradient boosting : F1 0.755 contre 0.735, coût $-$18\,\% à 30 min, $-$17\,\% à 60 min.}
+\smallnote{gradient boosting : F1 0.755 contre 0.735, coût $-$18\,\% à 30 min, $-$17\,\% à 60 min.}
 \end{frame}
 
 \begin{frame}{Classer le risque, choisir le seuil}
@@ -177,7 +177,7 @@ gradient boosting & 0.834 & 0.755 & 0.109 & 0.769 & 0.697 & 0.138 \\
 \includegraphics[width=\linewidth]{h30/f1_by_day.png}
 \end{column}
 \end{columns}
-\note{Persistance : F1 nul sur les 6.6\,\% de lignes qui changent d'état ; le modèle
+\smallnote{Persistance : F1 nul sur les 6.6\,\% de lignes qui changent d'état, le modèle
 anticipe 25\,\% des blocages nouveaux.}
 \end{frame}
 
@@ -189,7 +189,7 @@ anticipe 25\,\% des blocages nouveaux.}
 \begin{column}{0.58\textwidth}
 \includegraphics[width=\linewidth]{group_audit.png}
 
-\note{Taux de base différents : TPR, FPR et VPP ne s'égalisent pas à la fois (cours 6).}
+\smallnote{Taux de base différents : TPR, FPR et VPP ne s'égalisent pas à la fois (cours 6).}
 \end{column}
 \end{columns}
 \end{frame}
@@ -228,7 +228,7 @@ anticipe 25\,\% des blocages nouveaux.}
 \centering
 \includegraphics[height=0.7\textheight]{h30/importance.png}
 
-\note{Impureté biaisée vers les variables continues ; permutation partagée entre variables corrélées.}
+\smallnote{Impureté biaisée vers les variables continues, permutation partagée entre variables corrélées.}
 \end{frame}
 
 \begin{frame}{Limites}
@@ -243,7 +243,7 @@ anticipe 25\,\% des blocages nouveaux.}
 \begin{frame}{Conclusion}
 \begin{itemize}
 \item La persistance est une référence très forte : le temps bloqué tient dans de longs épisodes.
-\item Les ensembles d'arbres la battent de peu en F1 et réduisent le coût d'environ un sixième ; l'écart grandit à 60 min.
+\item Les ensembles d'arbres la battent de peu en F1 et réduisent le coût d'environ un sixième,l'écart grandit à 60 min.
 \item Le protocole compte plus que le modèle : une variable qui fuyait faussait la validation.
 \end{itemize}
 \end{frame}
