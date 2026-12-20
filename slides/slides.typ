@@ -50,13 +50,25 @@
   - Variables du passé seulement, par station : état, retards, minimum glissant, calendrier,
     5 voisines, taux historique (appris sur l'apprentissage)
   - Réglages et seuil choisis en validation ; test évalué une fois
+  - Seuil par les coûts : $c = c_"FN" slash c_"FP" = #s30.cost_ratio$
+]
+
+#let rs = s30.random_split
+#slide("Pourquoi pas un découpage aléatoire")[
+  #table(columns: 3, stroke: 0.4pt, inset: 8pt, align: (left, center, center),
+    table.header([*Forêt, 30 min*], [*PR-AUC*], [*F1*]),
+    [lignes tirées au hasard], f(rs.random_split_pr_auc), f(rs.random_split_f1),
+    [test chronologique], f(rs.chrono_test_pr_auc), f(rs.chrono_test_f1),
+  )
+  #v(8pt)
+  Écart faible ici, mais dans le sens attendu : des créneaux voisins de 15 min tombent des deux côtés. Seul le test chronologique mesure l'avenir.
 ]
 
 #let r(s, n) = s.test.at(n)
 #slide("Résultats sur le test")[
   #table(columns: 5, stroke: 0.4pt, inset: 6pt, align: (left,) + (center,) * 4,
     table.header([*Modèle*], [*F1 30 min*], [*PR-AUC 30*], [*F1 60 min*], [*PR-AUC 60*]),
-    ..("majority", "persistence", "naive_bayes", "knn", "random_forest", "boosting").map(n => (
+    ..("majority", "persistence", "naive_bayes", "lda", "knn", "tree", "random_forest", "boosting").map(n => (
       n.replace("_", " "), f(r(s30, n).f1), f(r(s30, n).pr_auc), f(r(s60, n).f1), f(r(s60, n).pr_auc),
     )).flatten(),
   )
@@ -73,6 +85,8 @@
         - 60 min : #f3(s60.dispersion.random_forest.f1_gain_vs_persistence.at(0)) à
           #f3(s60.dispersion.random_forest.f1_gain_vs_persistence.at(1))
       - L'état ne change que dans #pct(s30.changes.share_changing_state) des cas à 30 min
+      - Coût moyen ($c = #s30.cost_ratio$) : persistance #f3(s30.test.persistence.mean_cost_at_cost_threshold),
+        forêt #f3(s30.test.random_forest.mean_cost_at_cost_threshold)
     ],
   )
 ]
@@ -92,7 +106,7 @@
 #slide("Limites")[
   - Six semaines de fin d'été, huit jours de test
   - Source mise à jour avec environ une heure de retard
-  - Seuil réglé sur le F1, non sur des coûts d'opérateur
+  - Rapport de coûts choisi par nous, pas par l'opérateur
   - Le modèle prédit un état du service, pas la demande
 ]
 

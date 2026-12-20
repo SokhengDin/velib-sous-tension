@@ -8,6 +8,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.inspection import permutation_importance
@@ -17,11 +18,14 @@ from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.tree import DecisionTreeClassifier
 
 from velib.data import TZ
 from velib.features import FEATURES
 
 SEED   = 2026
+C      = 3                                    # cost ratio c_FN / c_FP: a missed empty station
+                                              # strands a user, a false alert costs a check
 VAL    = pd.Timestamp("2026-09-24", tz=TZ)   # after the 28 h collection gap
 TEST   = pd.Timestamp("2026-10-01", tz=TZ)
 KNN    = ["fill", "bikes_available", "bikes_lag1", "bikes_lag4", "delta4", "hour_sin", "hour_cos",
@@ -57,10 +61,18 @@ def candidates() -> dict:
         "naive_bayes": [
             ({}, lambda: make_pipeline(imp(), StandardScaler(), GaussianNB())),
         ],
+        "lda": [
+            ({}, lambda: make_pipeline(imp(), StandardScaler(), LinearDiscriminantAnalysis())),
+        ],
+        "tree": [
+            ({"ccp_alpha": a},
+             lambda a=a: make_pipeline(imp(), DecisionTreeClassifier(ccp_alpha=a, random_state=SEED)))
+            for a in (1e-5, 1e-4, 3e-4, 1e-3)
+        ],
         "knn": [
             ({"k": k}, lambda k=k: make_pipeline(imp(), StandardScaler(),
                                                  KNeighborsClassifier(k, weights="distance", n_jobs=-1)))
-            for k in (25, 100)
+            for k in (25, 51, 101)
         ],
         "random_forest": [
             ({"min_leaf": l, "max_features": f},
@@ -88,10 +100,27 @@ def best_threshold(y, p) -> float:
     return float(thr[np.argmax(f1[:-1])])
 
 
+def mean_cost(y, yhat) -> float:
+    return float((C * ((yhat == 0) & (y == 1)) + ((yhat == 1) & (y == 0))).mean())
+
+
+def cost_threshold(y, p) -> float:
+    grid = np.unique(np.quantile(p, np.linspace(0, 1, 401)))
+    y    = np.asarray(y)
+    return float(min(grid, key=lambda t: mean_cost(y, (p >= t).astype(int))))
+
+
 def scores(y, p, thr) -> dict:
+    y              = np.asarray(y)
     yhat           = (p >= thr).astype(int)
     tn, fp, fn, tp = confusion_matrix(y, yhat, labels=[0, 1]).ravel()
+    n              = len(y)
     return {
+        "n"         : n,
+        "tpr"       : tp / max(tp + fn, 1),
+        "fpr"       : fp / max(fp + tn, 1),
+        "tpr_se"    : float(np.sqrt(tp / max(tp + fn, 1) * (1 - tp / max(tp + fn, 1)) / max(tp + fn, 1))),
+        "mean_cost" : mean_cost(y, yhat),
         "pr_auc"    : average_precision_score(y, p),
         "f1"        : f1_score(y, yhat, zero_division=0),
         "precision" : precision_score(y, yhat, zero_division=0),
@@ -117,7 +146,7 @@ def run(df: pd.DataFrame, horizon_min: int, out: Path) -> dict:
             ap    = average_precision_score(va.y, p)
             tuning.append({"model": name, **params, "val_pr_auc": round(ap, 4)})
             if best is None or ap > best[0]:
-                best = (ap, params, model, best_threshold(va.y, p))
+                best = (ap, params, model, best_threshold(va.y, p), cost_threshold(va.y, p))
         chosen[name] = best
         print(f"[{horizon_min}] {name}: {best[1]} val PR-AUC {best[0]:.4f}", flush=True)
 
@@ -126,11 +155,17 @@ def run(df: pd.DataFrame, horizon_min: int, out: Path) -> dict:
         "majority"    : (np.zeros(len(te)), 0.5),
         "persistence" : (te.y_now.to_numpy(), 0.5),
     }
-    for name, (_, _, model, thr) in chosen.items():
+    for name, (_, _, model, thr, _) in chosen.items():
         preds[name] = (model.predict_proba(te[columns(name)])[:, 1], thr)
 
-    # 3. single evaluation on test
+    # 3. single evaluation on test: F1 threshold, and cost threshold (both fixed on validation)
     results = {n: scores(te.y, p, t) | {"threshold": t} for n, (p, t) in preds.items()}
+    for n in chosen:
+        tc                       = chosen[n][4]
+        results[n]["cost_threshold"] = tc
+        results[n]["mean_cost_at_cost_threshold"] = mean_cost(te.y.to_numpy(), (preds[n][0] >= tc).astype(int))
+    for n in ("majority", "persistence"):
+        results[n]["mean_cost_at_cost_threshold"] = results[n]["mean_cost"]
 
     by_group = []
     for n in ("persistence", "random_forest", "boosting"):
@@ -181,7 +216,7 @@ def run(df: pd.DataFrame, horizon_min: int, out: Path) -> dict:
     }
 
     # variable contribution: permutation on validation (best boosting)
-    _, _, gb, _ = chosen["boosting"]
+    _, _, gb, _, _ = chosen["boosting"]
     pi          = permutation_importance(gb, va[FEATURES], va.y, scoring="average_precision",
                                          n_repeats=5, random_state=SEED, n_jobs=-1)
     importance  = pd.Series(pi.importances_mean, FEATURES).sort_values(ascending=False)
@@ -191,12 +226,27 @@ def run(df: pd.DataFrame, horizon_min: int, out: Path) -> dict:
                    "fill", "elec_share", "bikes_lag1", "bikes_lag2", "bikes_lag4", "bikes_lag8",
                    "delta1", "delta4", "roll4", "min4"]
     no_state    = [c for c in FEATURES if c not in state_cols]
-    _, params, _, _ = chosen["boosting"]
+    _, params, _, _, _ = chosen["boosting"]
     abl         = HistGradientBoostingClassifier(learning_rate=params["lr"], max_leaf_nodes=params["leaves"],
                                                  max_iter=500, early_stopping=True, validation_fraction=0.1,
                                                  random_state=SEED).fit(tr[no_state], tr.y)
     ablation    = {"boosting_without_current_state_pr_auc_val":
                    average_precision_score(va.y, abl.predict_proba(va[no_state])[:, 1])}
+
+    # the same forest under a random row split: what the course warns against
+    _, rp, _, _, _ = chosen["random_forest"]
+    pool        = pd.concat([tr, va, te], ignore_index=True)
+    order       = np.random.default_rng(SEED).permutation(len(pool))
+    cut         = int(0.7 * len(pool))
+    a, b        = pool.iloc[order[:cut]], pool.iloc[order[cut:]]
+    rf_rand     = make_pipeline(SimpleImputer(strategy="median"), RandomForestClassifier(
+                      300, min_samples_leaf=rp["min_leaf"], max_features=rp["max_features"],
+                      n_jobs=-1, random_state=SEED)).fit(a[FEATURES], a.y)
+    pr          = rf_rand.predict_proba(b[FEATURES])[:, 1]
+    shuffled    = {"random_split_pr_auc": average_precision_score(b.y, pr),
+                   "random_split_f1"    : f1_score(b.y, pr >= chosen["random_forest"][3]),
+                   "chrono_test_pr_auc" : results["random_forest"]["pr_auc"],
+                   "chrono_test_f1"     : results["random_forest"]["f1"]}
 
     summary = {
         "horizon_min" : horizon_min,
@@ -207,6 +257,8 @@ def run(df: pd.DataFrame, horizon_min: int, out: Path) -> dict:
         "dispersion"  : dispersion,
         "changes"     : changed,
         "ablation"    : ablation,
+        "cost_ratio"  : C,
+        "random_split": shuffled,
     }
 
     (out / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
@@ -222,7 +274,7 @@ def run(df: pd.DataFrame, horizon_min: int, out: Path) -> dict:
 
 def figures(te, preds, by_day, importance, out, h):
     fig, ax = plt.subplots(figsize=(5, 4))
-    for n in ("persistence", "naive_bayes", "knn", "random_forest", "boosting"):
+    for n in ("persistence", "naive_bayes", "lda", "knn", "tree", "random_forest", "boosting"):
         p, _        = preds[n]
         prec, rec, _ = precision_recall_curve(te.y, p)
         ax.plot(rec, prec, label=f"{n} ({average_precision_score(te.y, p):.2f})")
