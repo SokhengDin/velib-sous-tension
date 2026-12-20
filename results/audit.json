@@ -1,0 +1,20 @@
+{
+  "rows": 329680,
+  "stations": 80,
+  "paris_stations": 50,
+  "communes_banlieue": 23,
+  "snapshots": 4139,
+  "start_utc": "2026-08-25 11:57:26+00:00",
+  "end_utc": "2026-10-08 20:15:01+00:00",
+  "gaps_over_20min": 10,
+  "longest_gap_hours": 28.0,
+  "incomplete_snapshots": 36,
+  "duplicate_rows": 0,
+  "capacity_missing_rows": 1920,
+  "bikes_plus_docks_gt_cap": 2256,
+  "bikes_plus_docks_lt_cap": 168340,
+  "not_renting_rows": 812,
+  "not_renting_stations": 4,
+  "source_lag_median_min": 61.7,
+  "source_lag_p99_min": 150.5
+}

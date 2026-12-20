@@ -1,0 +1,12 @@
+model,val_pr_auc,k,min_leaf,max_features,lr,leaves
+naive_bayes,0.7227,,,,,
+knn,0.7561,25.0,,,,
+knn,0.7512,100.0,,,,
+random_forest,0.8499,,5.0,sqrt,,
+random_forest,0.8468,,5.0,0.5,,
+random_forest,0.8521,,50.0,sqrt,,
+random_forest,0.8547,,50.0,0.5,,
+boosting,0.846,,,,0.03,15.0
+boosting,0.8458,,,,0.03,63.0
+boosting,0.8403,,,,0.1,15.0
+boosting,0.8439,,,,0.1,63.0

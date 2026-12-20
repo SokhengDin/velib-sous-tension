@@ -1,0 +1,16 @@
+[project]
+name = "velib-sous-tension"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "holidays>=0.111",
+    "matplotlib>=3.11.2",
+    "pandas>=3.1.2",
+    "pyarrow>=26.0.1",
+    "scikit-learn>=1.10.0",
+]
+
+[dependency-groups]
+dev = [
+    "typst>=0.15.2",
+]
