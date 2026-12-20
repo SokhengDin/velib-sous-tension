@@ -39,6 +39,21 @@ def build(g: pd.DataFrame, horizon_min: int) -> pd.DataFrame:
     g["min4"]     = by.bikes_available.transform(lambda s: s.rolling(4, min_periods=1).min())
     g["y_day_before"] = by.y_now.shift(96 - h)   # state one day before the target slot
 
+    # longer memory of the same station
+    g["bikes_lag16"]      = by.bikes_available.shift(16)
+    g["delta8"]           = g.bikes_available - by.bikes_available.shift(8)
+    g["max4"]             = by.bikes_available.transform(lambda s: s.rolling(4, min_periods=1).max())
+    g["blocked_share_4h"] = by.y_now.transform(lambda s: s.rolling(16, min_periods=1).mean())
+    g["y_week_before"]    = by.y_now.shift(672 - h)            # target slot, one week earlier
+    g["bikes_day_before"] = by.bikes_available.shift(96 - h)   # bikes at the target slot, one day earlier
+    g["bikes_week_before"] = by.bikes_available.shift(672 - h)
+
+    # how long the station has been in its current state (slots); a missing slot restarts the count
+    def run_length(s):
+        key = (s != s.shift()) | s.isna()
+        return s.groupby(key.cumsum()).cumcount().add(1).where(s.notna())
+    g["state_age"] = by.y_now.transform(run_length).clip(upper=96 * 3)
+
     # calendar, local time
     local          = g.slot.dt.tz_convert(TZ)
     fr             = holidays.France(years=2026)
@@ -61,6 +76,8 @@ def build(g: pd.DataFrame, horizon_min: int) -> pd.DataFrame:
     nb_y     = pd.DataFrame({c: wide_y[n].mean(axis=1) for c, n in nb.items()})
     g        = g.join(nb_fill.stack().rename("nb_fill"), on=["slot", "station_code"])
     g        = g.join(nb_y.stack().rename("nb_blocked"), on=["slot", "station_code"])
+    g        = g.sort_values(["station_code", "slot"]).reset_index(drop=True)
+    g["nb_delta4"] = g.nb_fill - g.groupby("station_code", sort=False).nb_fill.shift(4)
 
     return g[g.observed & g.y.notna()].reset_index(drop=True)
 
@@ -71,4 +88,6 @@ FEATURES = [
     "bikes_lag1", "bikes_lag2", "bikes_lag4", "bikes_lag8", "delta1", "delta4", "roll4", "min4",
     "y_day_before", "hour_sin", "hour_cos", "dow", "weekend", "holiday", "summer",
     "paris", "latitude", "longitude", "nb_fill", "nb_blocked", "te_station_hour",
+    "bikes_lag16", "delta8", "max4", "blocked_share_4h", "y_week_before", "bikes_day_before",
+    "bikes_week_before", "state_age", "nb_delta4", "te_station_dow_hour",
 ]
